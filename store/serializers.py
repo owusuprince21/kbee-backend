@@ -187,17 +187,71 @@ class ProductSerializer(serializers.ModelSerializer):
 # --- Hero & Countdown -------------------------------------------------------
 
 class HeroItemSerializer(serializers.ModelSerializer):
+    """
+    Homepage slide, ready to display: product slides fall back to the
+    product's name, description, image, price and page; promo slides use
+    their own content.
+    """
     product = ProductSerializer(read_only=True)
     product_id = serializers.PrimaryKeyRelatedField(
         queryset=Product.objects.all(),
         write_only=True,
         source="product",
         required=False,
+        allow_null=True,
     )
+    kind = serializers.CharField(read_only=True)
+    title = serializers.SerializerMethodField()
+    subtitle = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
+    cta_label = serializers.SerializerMethodField()
+    cta_href = serializers.SerializerMethodField()
+    price = serializers.SerializerMethodField()
+    discount_price = serializers.SerializerMethodField()
 
     class Meta:
         model = HeroItem
-        fields = ("id", "product", "product_id", "position", "headline", "subheadline", "active")
+        fields = (
+            "id", "kind", "position", "active",
+            "title", "subtitle", "image_url", "cta_label", "cta_href", "price", "discount_price",
+            "headline", "subheadline", "cta_text", "cta_url",
+            "product", "product_id",
+        )
+
+    def get_title(self, obj) -> str:
+        return (obj.headline or "").strip() or (obj.product.name if obj.product_id else "")
+
+    def get_subtitle(self, obj) -> str:
+        return (obj.subheadline or "").strip() or ((obj.product.description or "") if obj.product_id else "")
+
+    def get_image_url(self, obj) -> Optional[str]:
+        u = _safe_url(getattr(obj, "image", None))
+        if u or not obj.product_id:
+            return u
+        u = _safe_url(getattr(obj.product, "main_image", None))
+        if u:
+            return u
+        g = obj.product.gallery.first()
+        return _safe_url(getattr(g, "gallery_image", None)) if g else None
+
+    def get_cta_label(self, obj) -> str:
+        return (obj.cta_text or "").strip() or "Shop Now"
+
+    def get_cta_href(self, obj) -> str:
+        url = (obj.cta_url or "").strip()
+        if url:
+            return url
+        if obj.product_id and obj.product.slug:
+            return f"/product/{obj.product.slug}"
+        return "/shop"
+
+    def get_price(self, obj) -> Optional[str]:
+        return str(obj.product.price) if obj.product_id else None
+
+    def get_discount_price(self, obj) -> Optional[str]:
+        if obj.product_id and obj.product.discount_price is not None:
+            return str(obj.product.discount_price)
+        return None
 
 
 class CountdownDealSerializer(serializers.ModelSerializer):

@@ -63,7 +63,7 @@ class ProductAdmin(admin.ModelAdmin):
     )
     list_filter = ("category", "brand", "is_featured", "is_new_arrival", "is_best_seller", "is_in_stock")
     search_fields = ("name", "slug", "description")
-    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("slug",)
     inlines = [ProductGalleryInline]
     ordering = ("-created_at",)
 
@@ -75,15 +75,67 @@ class ProductAdmin(admin.ModelAdmin):
 class CategoryAdmin(admin.ModelAdmin):
     list_display = ("name", "slug")
     search_fields = ("name", "slug")
+    readonly_fields = ("slug",)
     ordering = ("name",)
 
 
 @admin.register(HeroItem)
 class HeroItemAdmin(admin.ModelAdmin):
-    list_display = ("product", "position", "active")
+    list_display = ("preview", "title_display", "kind_badge", "position", "active")
+    list_display_links = ("preview", "title_display")
     list_editable = ("position", "active")
-    search_fields = ("product__name",)
-    ordering = ("position",)
+    list_filter = ("active",)
+    search_fields = ("headline", "subheadline", "product__name")
+    ordering = ("position", "id")
+    autocomplete_fields = ("product",)
+    readonly_fields = ("image_preview",)
+    fieldsets = (
+        ("Feature a product (optional)", {
+            "fields": ("product",),
+            "description": "Pick a product to feature it: its name, price, photo and page are used automatically. "
+                           "Leave empty to create a promo banner with your own image and text.",
+        }),
+        ("Banner content", {
+            "fields": ("headline", "subheadline", "image", "image_preview", "cta_text", "cta_url"),
+            "description": "Required for promo banners (headline + image). For product slides, anything you fill in "
+                           "here overrides the product's details.",
+        }),
+        ("Display", {"fields": ("position", "active")}),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("product")
+
+    @admin.display(description="")
+    def preview(self, obj: HeroItem):
+        url = _image_url(obj.image) or (_image_url(obj.product.main_image) if obj.product_id else "")
+        if not url:
+            return mark_safe('<span style="display:inline-block;width:72px;height:40px;border-radius:6px;background:#f0f0ec"></span>')
+        return format_html('<img src="{}" style="width:72px;height:40px;object-fit:cover;border-radius:6px;" alt="">', url)
+
+    @admin.display(description="Banner", ordering="headline")
+    def title_display(self, obj: HeroItem):
+        return obj.headline or (obj.product.name if obj.product_id else "Promo banner")
+
+    @admin.display(description="Type")
+    def kind_badge(self, obj: HeroItem):
+        if obj.product_id:
+            return mark_safe('<span style="font-weight:600;color:#1d4ed8;">Product</span>')
+        return mark_safe('<span style="font-weight:600;color:#a16207;">Promo</span>')
+
+    @admin.display(description="Current image")
+    def image_preview(self, obj: HeroItem):
+        url = _image_url(obj.image) if obj and obj.pk else ""
+        if not url:
+            return "No custom image (product photo is used for product slides)."
+        return format_html('<img src="{}" style="max-width:420px;max-height:220px;border-radius:10px;" alt="">', url)
+
+
+def _image_url(field) -> str:
+    try:
+        return field.url if field else ""
+    except Exception:
+        return ""
 
 
 @admin.register(CountdownDeal)
@@ -134,7 +186,7 @@ class ShippingTownInline(admin.TabularInline):
     model = ShippingTown
     extra = 1
     fields = ("name", "slug", "fee", "active")
-    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("slug",)
 
 
 @admin.register(ShippingRegion)
@@ -142,7 +194,7 @@ class ShippingRegionAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "position", "active", "town_count")
     list_editable = ("position", "active")
     search_fields = ("name", "slug")
-    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("slug",)
     inlines = [ShippingTownInline]
     ordering = ("position", "name")
 
@@ -156,7 +208,7 @@ class ShippingTownAdmin(admin.ModelAdmin):
     list_display = ("name", "region", "fee", "active")
     list_filter = ("region", "active")
     search_fields = ("name", "slug", "region__name")
-    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("slug",)
 
 
 @admin.register(CheckoutCharge)

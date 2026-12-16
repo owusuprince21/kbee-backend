@@ -179,7 +179,13 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 # --- Hero & Countdown -------------------------------------------------------
 
 class HeroItemViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = HeroItem.objects.select_related("product").order_by("position")
+    queryset = (
+        HeroItem.objects.filter(active=True)
+        .select_related("product", "product__category")
+        .prefetch_related("product__gallery")
+        .order_by("position", "id")
+    )
+    pagination_class = None  # a handful of slides: return a plain list
     serializer_class = HeroItemSerializer
     permission_classes = [AllowAny]
     throttle_scope = "catalog"

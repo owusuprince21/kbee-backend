@@ -7,6 +7,8 @@ import uuid
 from django.db import models
 from django.db.models import UniqueConstraint
 from django.utils.text import slugify
+
+from .utils.slugs import unique_slug
 from django.utils import timezone
 from django.core.validators import RegexValidator
 from django.db.models.signals import post_save
@@ -50,7 +52,7 @@ class LaptopBrand(models.TextChoices):
 
 class Category(models.Model):
     name = models.CharField(max_length=64, choices=MainCategory.choices, unique=True)
-    slug = models.SlugField(max_length=80, unique=True)
+    slug = models.SlugField(max_length=80, unique=True, blank=True, help_text="Generated automatically from the name when first saved.")
     image = models.ImageField("image", upload_to="categories/", max_length=255, blank=True, null=True)
     description = models.TextField(blank=True)
 
@@ -63,7 +65,7 @@ class Category(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = unique_slug(self, self.name)
         super().save(*args, **kwargs)
 
 
@@ -73,7 +75,7 @@ class Product(models.Model):
     CONDITION_CHOICES = (("New", "New"), ("UK Used", "UK Used"))
 
     name = models.CharField(max_length=200)
-    slug = models.SlugField(max_length=220, unique=True)
+    slug = models.SlugField(max_length=220, unique=True, blank=True, help_text="Generated automatically from the name when first saved.")
     description = models.TextField(blank=True)
 
     price = models.DecimalField(max_digits=12, decimal_places=2)
@@ -122,7 +124,7 @@ class Product(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = unique_slug(self, self.name)
         self.is_in_stock = self.stock_quantity > 0
         super().save(*args, **kwargs)
 
@@ -142,21 +144,59 @@ class ProductGalleryImage(models.Model):
 # ---- Hero slider ------------------------------------------------------------
 
 class HeroItem(models.Model):
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="hero_items")
-    position = models.PositiveIntegerField(default=0)
-    headline = models.CharField(max_length=200, blank=True)
-    subheadline = models.CharField(max_length=300, blank=True)
+    """
+    A homepage hero slide. Either features a product (name, price, image and
+    link come from the product unless overridden here) or is a standalone
+    promo banner with its own image, text and link.
+    """
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="hero_items", null=True, blank=True,
+        help_text="Optional. Pick a product to feature it, or leave empty for a promo banner.",
+    )
+    headline = models.CharField(max_length=200, blank=True, help_text="Required for promo banners. Defaults to the product name.")
+    subheadline = models.CharField(max_length=300, blank=True, help_text="Short supporting text. Defaults to the product description.")
+    image = models.ImageField(
+        "image", upload_to="hero/", max_length=255, blank=True, null=True,
+        help_text="Required for promo banners. For products, overrides the product photo.",
+    )
+    cta_text = models.CharField("button text", max_length=40, blank=True, help_text='Defaults to "Shop Now".')
+    cta_url = models.CharField(
+        "button link", max_length=300, blank=True,
+        help_text="A page on the site (e.g. /shop or /category/laptops) or a full https:// link. Defaults to the product page.",
+    )
+    position = models.PositiveIntegerField(default=0, help_text="Lower numbers show first.")
     active = models.BooleanField(default=True)
 
     class Meta:
-        ordering = ["position"]
+        ordering = ["position", "id"]
+        verbose_name = "homepage banner"
+        verbose_name_plural = "homepage banners"
         constraints = [
-            UniqueConstraint(fields=["position"], name="unique_hero_position"),
             UniqueConstraint(fields=["product"], name="unique_product_in_hero"),
         ]
 
     def __str__(self) -> str:
-        return f"Hero: {self.product.name} (pos {self.position})"
+        title = self.headline or (self.product.name if self.product_id else "Promo banner")
+        return f"{title} (pos {self.position})"
+
+    @property
+    def kind(self) -> str:
+        return "product" if self.product_id else "promo"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        errors = {}
+        if not self.product_id:
+            if not self.image:
+                errors["image"] = "Upload a banner image, or pick a product to feature."
+            if not (self.headline or "").strip():
+                errors["headline"] = "Add a headline for this promo banner."
+        url = (self.cta_url or "").strip()
+        if url and not (url.startswith("/") or url.startswith("https://")):
+            errors["cta_url"] = "Use a site path like /shop, or a full https:// link."
+        if errors:
+            raise ValidationError(errors)
 
 
 # ---- Countdown deal ---------------------------------------------------------
@@ -754,7 +794,7 @@ def ensure_account_detail(sender, instance: Customer, created: bool, **kwargs):
 
 class ShippingRegion(models.Model):
     name = models.CharField(max_length=100, unique=True)
-    slug = models.SlugField(max_length=120, unique=True)
+    slug = models.SlugField(max_length=120, unique=True, blank=True, help_text="Generated automatically from the name when first saved.")
     active = models.BooleanField(default=True)
     position = models.PositiveIntegerField(default=0)
 
@@ -766,14 +806,14 @@ class ShippingRegion(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = unique_slug(self, self.name)
         super().save(*args, **kwargs)
 
 
 class ShippingTown(models.Model):
     region = models.ForeignKey(ShippingRegion, on_delete=models.CASCADE, related_name="towns")
     name = models.CharField(max_length=120)
-    slug = models.SlugField(max_length=150)
+    slug = models.SlugField(max_length=150, blank=True, help_text="Generated automatically from the name when first saved.")
     fee = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     active = models.BooleanField(default=True)
 
@@ -786,7 +826,7 @@ class ShippingTown(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = unique_slug(self, self.name, scope={"region_id": self.region_id})
         super().save(*args, **kwargs)
 
 
