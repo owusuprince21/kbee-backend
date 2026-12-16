@@ -1,0 +1,54 @@
+{% extends "store/emails/base.html" %}
+{% block content %}
+<p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:{% if is_cancelled %}#b42318{% else %}#a07f00{% endif %};">Order {{ order.code }}</p>
+<h1 class="h1" style="margin:0 0 14px;font-size:28px;line-height:34px;font-weight:800;color:#111111;">{{ headline }}</h1>
+<p style="margin:0 0 10px;font-size:16px;line-height:25px;color:#3a3d42;">Hi {{ customer_name }},</p>
+<p style="margin:0 0 26px;font-size:16px;line-height:25px;color:#3a3d42;">{{ intro }}</p>
+
+{% if not is_cancelled %}
+  {% include "store/emails/_tracker.html" %}
+{% else %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+    <tr>
+      <td style="background:#fef3f2;border:1px solid #fecdca;border-radius:10px;padding:14px 18px;font-size:14px;line-height:21px;color:#7a271a;">
+        Order <strong>{{ order.code }}</strong> is no longer active and will not be delivered.
+      </td>
+    </tr>
+  </table>
+{% endif %}
+
+{% if status == "shipped" and ship_phone %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">
+  <tr>
+    <td style="background:#fffbea;border:1px solid #ffe58a;border-radius:10px;padding:14px 18px;font-size:14px;line-height:21px;color:#3a3d42;">
+      <strong style="color:#111111;">Delivery contact:</strong> our delivery partner may call <strong style="color:#111111;">{{ ship_phone }}</strong> to arrange the handover.
+    </td>
+  </tr>
+</table>
+{% endif %}
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;">
+  <tr>
+    <td>
+      {% if is_cancelled %}
+        {% include "store/emails/_button.html" with url=brand.site_url|add:"/shop" label="Continue shopping" variant="primary" %}
+        {% include "store/emails/_button.html" with url=brand.whatsapp_url label="Contact support" variant="secondary" %}
+      {% elif status == "delivered" %}
+        {% include "store/emails/_button.html" with url=order_url label="View your order" variant="primary" %}
+        {% include "store/emails/_button.html" with url=brand.site_url|add:"/shop" label="Shop again" variant="secondary" %}
+      {% else %}
+        {% include "store/emails/_button.html" with url=order_url label="Track your order" variant="primary" %}
+      {% endif %}
+    </td>
+  </tr>
+</table>
+
+{% include "store/emails/_order_summary.html" with show_paid=False %}
+
+{% if status == "delivered" %}
+<p style="margin:0;font-size:14px;line-height:22px;color:#6b6e74;">
+  Loving your purchase? Leave a review on the product page. It helps other customers choose with confidence.
+  For warranty support, keep your order code <strong style="color:#111111;">{{ order.code }}</strong>.
+</p>
+{% endif %}
+{% endblock %}

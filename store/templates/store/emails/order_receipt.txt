@@ -1,14 +1,34 @@
-Hello {{ customer_name }},
+{% autoescape off %}{{ brand.name|upper }}
+ORDER CONFIRMED
 
-Thank you for your payment. Your order has been placed successfully.
+Thank you for your order, {{ customer_name }}!
 
-Order code: {{ order.code }}
-Total paid: {{ order.currency }} {{ order.total }}
-Delivery: {{ order.ship_city }}, {{ order.ship_region }}
+We've received your payment of {{ total }} and your order is now confirmed.
+We'll email you again as soon as it's packed and on its way.
+Your receipt is attached to this email as a PDF.
 
-Your receipt is attached as a PDF.
-{% if receipt_url %}You can also view it online: {{ receipt_url }}{% endif %}
+Order: {{ order.code }}{% if order_date %} ({{ order_date }}){% endif %}
 
-Please keep this email and your order code for support.
+ITEMS
+{% for item in items %}- {{ item.name }}
+  Qty {{ item.quantity }} x {{ item.unit_price }} = {{ item.line_total }}
+{% endfor %}
+Subtotal: {{ subtotal }}
+Delivery: {{ shipping }}{% if payment_charge %}
+Payment charge: {{ payment_charge }}{% endif %}
+TOTAL PAID: {{ total }}{% if payment_label %} ({{ payment_label }}){% endif %}
 
-Kbee Computers
+DELIVERY ADDRESS
+{% for line in address_lines %}{{ line }}
+{% endfor %}{% if ship_phone %}Phone: {{ ship_phone }}
+{% endif %}
+Track your order: {{ order_url }}
+Download receipt: {{ receipt_download_url }}
+
+Keep your order code {{ order.code }} for delivery, pickup verification and warranty support.
+
+Need help? Reply to this email, call {{ brand.support_phone }} or WhatsApp {{ brand.whatsapp_url }}
+
+{{ brand.name }} | {{ brand.address }}
+{{ brand.site_url }}
+{% endautoescape %}

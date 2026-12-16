@@ -32,17 +32,6 @@ if IS_PRODUCTION and SECRET_KEY == "django-insecure-change-this-in-production":
     raise ImproperlyConfigured("SECRET_KEY must be set in production.")
 
 # -----------------------------------------------------------------------------
-# Cloudinary
-# -----------------------------------------------------------------------------
-# Expect CLOUDINARY_URL in .env like: cloudinary://<api_key>:<api_secret>@<cloud_name>
-CLOUDINARY_URL = config("CLOUDINARY_URL", default="")
-if not CLOUDINARY_URL and not DEBUG:
-    # Only enforce in non-debug environments
-    raise ImproperlyConfigured("CLOUDINARY_URL is missing in .env for production.")
-if CLOUDINARY_URL:
-    os.environ["CLOUDINARY_URL"] = CLOUDINARY_URL
-
-# -----------------------------------------------------------------------------
 # Applications
 # -----------------------------------------------------------------------------
 INSTALLED_APPS = [
@@ -65,8 +54,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "django_filters",
     "drf_spectacular",
-    "cloudinary",
-    "cloudinary_storage",
+    "storages",
 
     # Local
     "store.apps.StoreConfig",
@@ -115,13 +103,16 @@ WSGI_APPLICATION = "kbee.wsgi.application"
 # Database
 # -----------------------------------------------------------------------------
 DATABASE_URL = config("DATABASE_URL", default="")
+# Managed hosts (Render) need SSL; a Postgres on the same Docker network
+# (e.g. Dokploy internal DB) usually does not support it -> set False there.
+DATABASE_SSL_REQUIRE = config("DATABASE_SSL_REQUIRE", default=IS_PRODUCTION, cast=env_bool)
 if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=600,
+            conn_max_age=config("DATABASE_CONN_MAX_AGE", default=600, cast=int),
             conn_health_checks=True,
-            ssl_require=IS_PRODUCTION,
+            ssl_require=DATABASE_SSL_REQUIRE,
         )
     }
 else:
@@ -152,10 +143,107 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+# MEDIA_STORAGE=s3     -> S3-compatible bucket (Dokploy S3 destination, MinIO, R2, AWS...)
+# MEDIA_STORAGE=local  -> files on disk under MEDIA_ROOT (development only)
+MEDIA_STORAGE = config("MEDIA_STORAGE", default="local" if DEBUG else "s3").strip().lower()
+
+if MEDIA_STORAGE == "s3":
+    # Works with Cloudflare R2 (and any S3-compatible service).
+    # R2: AWS_S3_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com, AWS_S3_REGION_NAME=auto
+    _s3_required = {
+        "AWS_ACCESS_KEY_ID": config("AWS_ACCESS_KEY_ID", default=""),
+        "AWS_SECRET_ACCESS_KEY": config("AWS_SECRET_ACCESS_KEY", default=""),
+        "AWS_STORAGE_BUCKET_NAME": config("AWS_STORAGE_BUCKET_NAME", default=""),
+    }
+    _missing = [k for k, v in _s3_required.items() if not v]
+    if _missing:
+        raise ImproperlyConfigured(f"MEDIA_STORAGE=s3 needs: {', '.join(_missing)}")
+
+    _endpoint = config("AWS_S3_ENDPOINT_URL", default="") or None
+    _is_r2 = bool(_endpoint and "r2.cloudflarestorage.com" in _endpoint)
+    _public_domain = config("AWS_S3_CUSTOM_DOMAIN", default="").strip().strip("/")
+    for _prefix in ("https://", "http://"):
+        if _public_domain.startswith(_prefix):
+            _public_domain = _public_domain[len(_prefix):]
+    # R2 never serves anonymous reads from the S3 API endpoint: public files
+    # must be reached through the bucket's custom domain (or r2.dev URL).
+    if _is_r2 and not _public_domain:
+        raise ImproperlyConfigured(
+            "Cloudflare R2 needs AWS_S3_CUSTOM_DOMAIN: the custom domain (or pub-xxx.r2.dev host) "
+            "connected to the public media bucket."
+        )
+
+    # boto3 >= 1.36 adds CRC checksums to every upload; only send them when
+    # required, for compatibility with R2 and other S3-compatible services.
+    os.environ.setdefault("AWS_REQUEST_CHECKSUM_CALCULATION", "when_required")
+    os.environ.setdefault("AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required")
+
+    _s3_common = {
+        "access_key": _s3_required["AWS_ACCESS_KEY_ID"],
+        "secret_key": _s3_required["AWS_SECRET_ACCESS_KEY"],
+        "endpoint_url": _endpoint,
+        "region_name": config("AWS_S3_REGION_NAME", default="auto" if _is_r2 else "us-east-1"),
+        "addressing_style": config("AWS_S3_ADDRESSING_STYLE", default="path"),
+        "signature_version": "s3v4",
+        "default_acl": None,  # R2 and many S3-compatible services do not support ACLs
+        "file_overwrite": False,
+    }
+    STORAGES_DEFAULT = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            **_s3_common,
+            "bucket_name": _s3_required["AWS_STORAGE_BUCKET_NAME"],
+            "location": config("AWS_MEDIA_LOCATION", default="media"),
+            # Public catalog images: plain, cacheable URLs on the public domain.
+            "querystring_auth": False,
+            "custom_domain": _public_domain or None,
+            "object_parameters": {"CacheControl": "public, max-age=31536000, immutable"},
+        },
+    }
+    # Receipts contain customer data. On R2 public access is bucket-wide, so
+    # they must live in a separate bucket with public access disabled.
+    _private_bucket = config("AWS_PRIVATE_BUCKET_NAME", default="")
+    if _is_r2 and not _private_bucket:
+        raise ImproperlyConfigured(
+            "Cloudflare R2 needs AWS_PRIVATE_BUCKET_NAME: a second bucket WITHOUT public access, "
+            "for order receipts (R2 public access exposes the whole bucket)."
+        )
+    if _private_bucket and _private_bucket == _s3_required["AWS_STORAGE_BUCKET_NAME"] and _is_r2:
+        raise ImproperlyConfigured("AWS_PRIVATE_BUCKET_NAME must differ from the public media bucket on R2.")
+    STORAGES_PRIVATE = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            **_s3_common,
+            "bucket_name": _private_bucket or _s3_required["AWS_STORAGE_BUCKET_NAME"],
+            "location": config("AWS_PRIVATE_LOCATION", default="private"),
+            # Signed URLs via the S3 API endpoint that expire.
+            "querystring_auth": True,
+            "querystring_expire": config("AWS_QUERYSTRING_EXPIRE", default=3600, cast=int),
+            "custom_domain": None,
+        },
+    }
+elif MEDIA_STORAGE == "local":
+    STORAGES_DEFAULT = {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {
+            "location": MEDIA_ROOT,
+            # Absolute so the separate frontend can load the files.
+            "base_url": config("MEDIA_BASE_URL", default=f"{config('SITE_BASE_URL', default='http://127.0.0.1:8000').rstrip('/')}{MEDIA_URL}"),
+        },
+    }
+    STORAGES_PRIVATE = {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {"location": BASE_DIR / "private_media"},
+    }
+else:
+    raise ImproperlyConfigured("MEDIA_STORAGE must be 's3' or 'local'.")
+
 STORAGES = {
-    "default": {  # media
-        "BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage",
-    },
+    "default": STORAGES_DEFAULT,
+    "private": STORAGES_PRIVATE,
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
@@ -306,10 +394,18 @@ OTP_TOTP_ISSUER = config("OTP_TOTP_ISSUER", default="Kbee Admin")
 # -----------------------------------------------------------------------------
 # Email
 # -----------------------------------------------------------------------------
+# Mailtrap Email Sending API (preferred). With MAILTRAP_API_TOKEN set, all
+# Django mail goes through https://send.api.mailtrap.io/api/send.
+MAILTRAP_API_TOKEN = config("MAILTRAP_API_TOKEN", default="")
+MAILTRAP_API_URL = config("MAILTRAP_API_URL", default="https://send.api.mailtrap.io/api/send")
+MAILTRAP_TIMEOUT = config("MAILTRAP_TIMEOUT", default=20, cast=int)
+
 EMAIL_BACKEND = config(
     "EMAIL_BACKEND",
     default=(
-        "django.core.mail.backends.smtp.EmailBackend"
+        "kbee.mail.mailtrap.MailtrapAPIBackend"
+        if MAILTRAP_API_TOKEN
+        else "django.core.mail.backends.smtp.EmailBackend"
         if config("EMAIL_HOST", default="")
         else "django.core.mail.backends.console.EmailBackend"
     ),
@@ -323,8 +419,22 @@ EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=env_bool)
 EMAIL_USE_SSL = config("EMAIL_USE_SSL", default=False, cast=env_bool)
-DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="Kbee Computers <no-reply@kbee.local>")
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="Kbee Computers <no-reply@kbeecomputersgh.com>")
 SEND_ORDER_RECEIPT_EMAIL = config("SEND_ORDER_RECEIPT_EMAIL", default=False, cast=env_bool)
+# Customer emails when an order becomes packaged / shipped / delivered / cancelled.
+SEND_ORDER_STATUS_EMAILS = config("SEND_ORDER_STATUS_EMAILS", default=False, cast=env_bool)
+
+# Brand details used by the email templates.
+BRAND = {
+    "name": config("BRAND_NAME", default="Kbee Computers"),
+    "tagline": config("BRAND_TAGLINE", default="Quality laptops & accessories in Ghana"),
+    "logo_url": config("BRAND_LOGO_URL", default=f"{FRONTEND_BASE_URL.rstrip('/')}/logo.jpeg"),
+    "site_url": FRONTEND_BASE_URL.rstrip("/"),
+    "support_email": config("SUPPORT_EMAIL", default="info@kbeecomputers.com"),
+    "support_phone": config("SUPPORT_PHONE", default="+233 24 814 7215"),
+    "whatsapp_url": config("SUPPORT_WHATSAPP_URL", default="https://wa.me/233248147215"),
+    "address": config("BRAND_ADDRESS", default="Accra Kingsway Building, Shop No. 99, Accra, Ghana"),
+}
 
 # -----------------------------------------------------------------------------
 # JAZZMIN SETTINGS

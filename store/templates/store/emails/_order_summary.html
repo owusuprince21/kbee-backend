@@ -1,0 +1,53 @@
+{# Items, totals and delivery details for an order (context from store.emails.order_context) #}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px;">
+  <tr>
+    <td style="font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#6b6e74;padding:0 0 10px;">Order summary</td>
+    <td align="right" style="font-size:13px;color:#6b6e74;padding:0 0 10px;">{{ order.code }}{% if order_date %} &middot; {{ order_date }}{% endif %}</td>
+  </tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #ececea;">
+  {% for item in items %}
+  <tr>
+    <td width="64" valign="middle" class="hide-sm" style="padding:14px 14px 14px 0;border-bottom:1px solid #ececea;">
+      {% if item.image_url %}
+        <img src="{{ item.image_url }}" width="56" height="56" alt="" style="display:block;width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid #ececea;background:#f6f6f4;">
+      {% else %}
+        <div style="width:56px;height:56px;border-radius:8px;background:#f6f6f4;border:1px solid #ececea;"></div>
+      {% endif %}
+    </td>
+    <td valign="middle" style="padding:14px 10px 14px 0;border-bottom:1px solid #ececea;font-size:15px;line-height:21px;color:#111111;">
+      {% if item.url %}<a href="{{ item.url }}" target="_blank" style="color:#111111;text-decoration:none;font-weight:600;">{{ item.name }}</a>{% else %}<span style="font-weight:600;">{{ item.name }}</span>{% endif %}<br>
+      <span style="font-size:13px;color:#6b6e74;">Qty {{ item.quantity }} &times; {{ item.unit_price }}</span>
+    </td>
+    <td align="right" valign="middle" style="padding:14px 0;border-bottom:1px solid #ececea;font-size:15px;font-weight:600;color:#111111;white-space:nowrap;">{{ item.line_total }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 26px;font-size:14px;line-height:20px;color:#3a3d42;">
+  <tr><td style="padding:4px 0;">Subtotal</td><td align="right" style="padding:4px 0;">{{ subtotal }}</td></tr>
+  <tr><td style="padding:4px 0;">Delivery</td><td align="right" style="padding:4px 0;">{{ shipping }}</td></tr>
+  {% if payment_charge %}<tr><td style="padding:4px 0;">Payment charge</td><td align="right" style="padding:4px 0;">{{ payment_charge }}</td></tr>{% endif %}
+  <tr>
+    <td style="padding:12px 0 0;border-top:2px solid #111111;font-size:17px;font-weight:700;color:#111111;">Total{% if show_paid %} paid{% endif %}</td>
+    <td align="right" style="padding:12px 0 0;border-top:2px solid #111111;font-size:17px;font-weight:700;color:#111111;">{{ total }}</td>
+  </tr>
+  {% if show_paid and payment_label %}
+  <tr><td colspan="2" align="right" style="padding:4px 0 0;font-size:12px;color:#6b6e74;">Paid with {{ payment_label }}</td></tr>
+  {% endif %}
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;background:#fafaf7;border:1px solid #ececea;border-radius:10px;">
+  <tr>
+    <td class="stack stack-pad" valign="top" width="50%" style="padding:18px 20px;font-size:14px;line-height:21px;color:#3a3d42;">
+      <div style="font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#6b6e74;margin-bottom:6px;">Delivery address</div>
+      {% for line in address_lines %}{{ line }}<br>{% endfor %}
+    </td>
+    <td class="stack stack-pad" valign="top" width="50%" style="padding:18px 20px;font-size:14px;line-height:21px;color:#3a3d42;">
+      <div style="font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#6b6e74;margin-bottom:6px;">Contact</div>
+      {% if ship_phone %}{{ ship_phone }}<br>{% endif %}
+      {{ order.customer.email }}
+    </td>
+  </tr>
+</table>

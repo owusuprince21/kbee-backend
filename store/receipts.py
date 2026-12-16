@@ -6,11 +6,8 @@ from io import BytesIO
 
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.core.mail import EmailMultiAlternatives
-from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import strip_tags
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -198,6 +195,9 @@ def order_receipt_url(order: Order, request=None, *, download: bool = False) -> 
 
 
 def send_order_receipt_email(order: Order, *, force: bool = False) -> bool:
+    """Email the branded order confirmation + PDF receipt (once per order unless force)."""
+    from .emails import send_order_receipt
+
     order = _receipt_order(order)
     if order.receipt_emailed_at and not force:
         return False
@@ -205,31 +205,7 @@ def send_order_receipt_email(order: Order, *, force: bool = False) -> bool:
         return False
 
     generate_order_receipt(order)
-    receipt_url = order_receipt_url(order)
-    pdf_bytes = build_order_receipt_pdf(order)
-    context = {
-        "order": order,
-        "customer_name": order.ship_full_name or order.customer.full_name or "Customer",
-        "receipt_url": receipt_url,
-        "frontend_base_url": getattr(settings, "FRONTEND_BASE_URL", ""),
-    }
-    html_body = render_to_string("store/emails/order_receipt.html", context)
-    text_body = render_to_string("store/emails/order_receipt.txt", context) or strip_tags(html_body)
-    subject = f"Your Kbee Computers receipt for order {order.code}"
-
-    msg = EmailMultiAlternatives(
-        subject=subject,
-        body=text_body,
-        from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
-        to=[order.customer.email],
-    )
-    msg.attach_alternative(html_body, "text/html")
-    msg.attach(f"kbee-receipt-{order.code}.pdf", pdf_bytes, "application/pdf")
-
-    try:
-        msg.send(fail_silently=False)
-    except Exception:
-        log.exception("Failed to email receipt for order %s", order.pk)
+    if not send_order_receipt(order, pdf_bytes=build_order_receipt_pdf(order)):
         return False
 
     Order.objects.filter(pk=order.pk, receipt_emailed_at__isnull=True).update(receipt_emailed_at=timezone.now())

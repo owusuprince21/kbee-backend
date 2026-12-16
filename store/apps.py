@@ -9,6 +9,8 @@ class StoreConfig(AppConfig):
 
     def ready(self):
         # Register system checks (non-fatal if missing)
+        from . import signals  # noqa: F401  (order status emails)
+
         try:
             from . import checks  # noqa: F401
         except Exception as exc:

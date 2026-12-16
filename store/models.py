@@ -11,8 +11,7 @@ from django.utils import timezone
 from django.core.validators import RegexValidator
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from cloudinary.models import CloudinaryField # type: ignore
-from cloudinary_storage.storage import RawMediaCloudinaryStorage
+from .storage import private_storage
 
 
 # =============================================================================
@@ -52,7 +51,7 @@ class LaptopBrand(models.TextChoices):
 class Category(models.Model):
     name = models.CharField(max_length=64, choices=MainCategory.choices, unique=True)
     slug = models.SlugField(max_length=80, unique=True)
-    image = CloudinaryField("image", blank=True, null=True)
+    image = models.ImageField("image", upload_to="categories/", max_length=255, blank=True, null=True)
     description = models.TextField(blank=True)
 
     class Meta:
@@ -91,7 +90,7 @@ class Product(models.Model):
     )
 
     # Images
-    main_image = CloudinaryField("image")
+    main_image = models.ImageField("image", upload_to="products/", max_length=255)
 
     # Flags
     is_featured = models.BooleanField(default=False)
@@ -130,7 +129,7 @@ class Product(models.Model):
 
 class ProductGalleryImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="gallery")
-    gallery_image = CloudinaryField("image")
+    gallery_image = models.ImageField("image", upload_to="products/gallery/", max_length=255)
     order = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -169,7 +168,7 @@ class CountdownDeal(models.Model):
     subheadline = models.CharField(max_length=300, blank=True)
     cta_text = models.CharField(max_length=80, default="Shop Now")
     cta_href = models.CharField(max_length=255, blank=True)
-    image = CloudinaryField("image", blank=True, null=True)
+    image = models.ImageField("image", upload_to="deals/", max_length=255, blank=True, null=True)
 
     starts_at = models.DateTimeField(default=timezone.now)
     ends_at = models.DateTimeField()
@@ -220,7 +219,7 @@ class HotItem(models.Model):
     # CTA + media
     cta_text = models.CharField(max_length=80, default="Shop Now")
     cta_href = models.CharField(max_length=255, blank=True)              # can be absolute, /path, or bare slug
-    image = CloudinaryField("image", blank=True, null=True)
+    image = models.ImageField("image", upload_to="hot-items/", max_length=255, blank=True, null=True)
 
     # Display / scheduling (NOT a countdown; just visibility)
     slot = models.CharField(
@@ -844,7 +843,7 @@ class Order(models.Model):
     notes = models.TextField(blank=True)
     receipt_image = models.FileField(
         upload_to="receipts/",
-        storage=RawMediaCloudinaryStorage(),
+        storage=private_storage,
         blank=True,
         null=True,
     )

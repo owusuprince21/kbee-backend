@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, List, Optional
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -38,17 +39,23 @@ from .models import (
 
 # --- Helpers ----------------------------------------------------------------
 
-class CloudinaryURLField(serializers.Field):
+class MediaURLField(serializers.Field):
+    """Absolute URL of an ImageField/FileField value (S3 or local storage)."""
+
     def to_representation(self, value) -> str | None:
         try:
-            return value.url
+            url = value.url
         except Exception:
             return None
+        request = self.context.get("request")
+        if url and url.startswith("/") and request is not None:
+            url = request.build_absolute_uri(url)
+        return url
 
 
 def _safe_url(val) -> Optional[str]:
     """
-    Best-effort to turn a CloudinaryField/ImageField/str into a usable https URL.
+    Best-effort to turn an ImageField/FileField/str into a usable https URL.
     Returns None if empty.
     """
     if not val:
@@ -62,7 +69,7 @@ def _safe_url(val) -> Optional[str]:
         return None
     if u.startswith("//"):
         u = "https:" + u
-    if u.startswith("http://"):
+    if u.startswith("http://") and not settings.DEBUG:
         u = u.replace("http://", "https://", 1)
     return u
 
@@ -70,7 +77,7 @@ def _safe_url(val) -> Optional[str]:
 # --- Category ---------------------------------------------------------------
 
 class CategorySerializer(serializers.ModelSerializer):
-    image_url = CloudinaryURLField(source="image", read_only=True)
+    image_url = MediaURLField(source="image", read_only=True)
 
     class Meta:
         model = Category
@@ -80,7 +87,7 @@ class CategorySerializer(serializers.ModelSerializer):
 # --- Product & Gallery ------------------------------------------------------
 
 class ProductGalleryImageSerializer(serializers.ModelSerializer):
-    image_url = CloudinaryURLField(source="gallery_image", read_only=True)
+    image_url = MediaURLField(source="gallery_image", read_only=True)
 
     class Meta:
         model = ProductGalleryImage
@@ -99,7 +106,7 @@ class ProductSerializer(serializers.ModelSerializer):
         required=False,
     )
 
-    main_image_url = CloudinaryURLField(source="main_image", read_only=True)
+    main_image_url = MediaURLField(source="main_image", read_only=True)
     gallery = ProductGalleryImageSerializer(many=True, read_only=True)
 
     final_price = serializers.SerializerMethodField()
@@ -567,7 +574,7 @@ class HotItemSerializer(serializers.ModelSerializer):
 # --- Cart & Items -----------------------------------------------------------
 #
 # class ProductMiniSerializer(serializers.ModelSerializer):
-#     main_image_url = CloudinaryURLField(source="main_image", read_only=True)
+#     main_image_url = MediaURLField(source="main_image", read_only=True)
 #     images = serializers.SerializerMethodField()
 #
 #     class Meta:
@@ -867,7 +874,7 @@ class CustomerMeSerializer(serializers.ModelSerializer):
 
 
 class ProductMiniSerializer(serializers.ModelSerializer):
-    main_image_url = CloudinaryURLField(source="main_image", read_only=True)
+    main_image_url = MediaURLField(source="main_image", read_only=True)
     images = serializers.SerializerMethodField()
 
     class Meta:

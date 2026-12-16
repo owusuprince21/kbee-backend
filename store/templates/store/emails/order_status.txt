@@ -1,0 +1,26 @@
+{% autoescape off %}{{ brand.name|upper }}
+{{ headline|upper }}
+
+Hi {{ customer_name }},
+
+{{ intro }}
+
+Order: {{ order.code }}
+{% if not is_cancelled %}Progress: {% for label in tracker_steps %}{% if forloop.counter <= tracker_step %}[x]{% else %}[ ]{% endif %} {{ label }}{% if not forloop.last %}  ->  {% endif %}{% endfor %}
+{% endif %}{% if status == "shipped" and ship_phone %}
+Our delivery partner may call {{ ship_phone }} to arrange the handover.
+{% endif %}
+ITEMS
+{% for item in items %}- {{ item.name }} (Qty {{ item.quantity }}) {{ item.line_total }}
+{% endfor %}TOTAL: {{ total }}
+
+DELIVERY ADDRESS
+{% for line in address_lines %}{{ line }}
+{% endfor %}
+{% if is_cancelled %}Continue shopping: {{ brand.site_url }}/shop{% else %}View your order: {{ order_url }}{% endif %}
+
+Need help? Reply to this email, call {{ brand.support_phone }} or WhatsApp {{ brand.whatsapp_url }}
+
+{{ brand.name }} | {{ brand.address }}
+{{ brand.site_url }}
+{% endautoescape %}

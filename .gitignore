@@ -53,3 +53,7 @@ node_modules/
 # Build artifacts
 dist/
 build/
+
+# Local media (MEDIA_STORAGE=local)
+media/
+private_media/
