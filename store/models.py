@@ -715,6 +715,7 @@ class Address(models.Model):
 
     class Meta:
         ordering = ["-is_default", "-created_at"]
+        verbose_name_plural = "Addresses"
 
     def __str__(self) -> str:
         who = self.full_name or self.customer.full_name or self.customer.email or "Recipient"

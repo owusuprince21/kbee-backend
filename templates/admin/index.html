@@ -1,0 +1,177 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static kbee_dashboard %}
+
+{% block title %}Dashboard | {{ brand.name|default:"Kbee Computers" }} Admin{% endblock %}
+{% block bodyclass %}{{ block.super }} dashboard kbee-dashboard{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+{% kbee_dashboard as d %}
+<div class="kd">
+
+  {# ---------- Header ---------- #}
+  <div class="kd-head">
+    <div>
+      <p class="kd-eyebrow">{{ d.generated|date:"l, j F Y" }}</p>
+      <h1 class="kd-title">Welcome back{% if request.user.first_name %}, {{ request.user.first_name }}{% endif %}</h1>
+      <p class="kd-sub">Here's how {{ brand.name|default:"the store" }} is doing over the {{ d.period_label|lower }}.</p>
+    </div>
+    <div class="kd-head-actions">
+      <div class="kd-range" role="tablist" aria-label="Period">
+        {% for r in d.ranges %}<a href="?range={{ r }}" class="{% if r == d.days %}active{% endif %}" role="tab">{{ r }}d</a>{% endfor %}
+      </div>
+      <a class="kd-btn kd-btn-primary" href="{{ d.links.add_product }}"><i class="fas fa-plus"></i> Add product</a>
+    </div>
+  </div>
+
+  {# ---------- KPIs ---------- #}
+  <div class="kd-kpis">
+    {% for k in d.kpis %}
+    <a class="kd-card kd-kpi" href="{{ k.url }}">
+      <div class="kd-kpi-top">
+        <span class="kd-kpi-label">{{ k.label }}</span>
+        <span class="kd-kpi-icon"><i class="fas {{ k.icon }}"></i></span>
+      </div>
+      <div class="kd-kpi-value">{{ k.value }}</div>
+      <div class="kd-kpi-foot">
+        {% if k.change %}
+          <span class="kd-delta {% if k.change.up %}up{% else %}down{% endif %}">
+            <i class="fas {% if k.change.up %}fa-arrow-trend-up{% else %}fa-arrow-trend-down{% endif %}"></i> {{ k.change.label }}
+          </span>
+          <span class="kd-muted">vs previous {{ d.days }} days</span>
+        {% else %}
+          <span class="kd-muted">No activity in either period</span>
+        {% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+
+  {# ---------- Needs attention ---------- #}
+  <div class="kd-tasks">
+    {% for t in d.tasks %}
+    <a class="kd-task tone-{{ t.tone }}{% if not t.count %} is-zero{% endif %}" href="{{ t.url }}">
+      <span class="kd-task-count">{{ t.count }}</span>
+      <span><b>{{ t.label }}</b><small>{{ t.hint }}</small></span>
+      <i class="fas fa-chevron-right"></i>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="kd-grid">
+    {# ---------- Revenue chart ---------- #}
+    <section class="kd-card kd-span-8">
+      <header class="kd-card-head">
+        <div><h2>Revenue</h2><p class="kd-muted">Paid orders per day · {{ d.period_label }}</p></div>
+        <div class="kd-big">{{ d.period_revenue }}</div>
+      </header>
+      {% if d.chart.has_data %}
+      <svg class="kd-chart" viewBox="0 0 {{ d.chart.width }} {{ d.chart.height }}" preserveAspectRatio="none" role="img" aria-label="Revenue per day">
+        {% for g in d.chart.grid %}
+          <line x1="{{ d.chart.pad_l }}" x2="{{ d.chart.width }}" y1="{{ g.y }}" y2="{{ g.y }}" class="grid"/>
+          <text x="{{ d.chart.pad_l|add:'-8' }}" y="{{ g.y }}" class="ylab" text-anchor="end" dominant-baseline="middle">{{ g.label }}</text>
+        {% endfor %}
+        {% for b in d.chart.bars %}
+          <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2" class="bar{% if b.empty %} empty{% endif %}"><title>{{ b.title }}</title></rect>
+          {% if b.label %}<text x="{{ b.lx }}" y="{{ d.chart.label_y }}" class="xlab" text-anchor="middle">{{ b.label }}</text>{% endif %}
+        {% endfor %}
+      </svg>
+      {% else %}
+      <div class="kd-empty"><i class="fas fa-chart-column"></i><p>No paid orders in this period yet. Revenue will appear here as orders come in.</p></div>
+      {% endif %}
+    </section>
+
+    {# ---------- Order status ---------- #}
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Orders by status</h2><p class="kd-muted">{{ d.total_orders }} order{{ d.total_orders|pluralize }} · {{ d.period_label }}</p></div></header>
+      {% if d.total_orders %}
+      <div class="kd-stack" aria-hidden="true">
+        {% for s in d.statuses %}{% if s.count %}<span style="width:{{ s.pct }}%;background:{{ s.colour }}"></span>{% endif %}{% endfor %}
+      </div>
+      {% endif %}
+      <ul class="kd-list">
+        {% for s in d.statuses %}
+        <li><a href="{{ s.url }}"><span class="kd-dot" style="background:{{ s.colour }}"></span>{{ s.label }}</a><b>{{ s.count }}</b></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    {# ---------- Recent orders ---------- #}
+    <section class="kd-card kd-span-8">
+      <header class="kd-card-head">
+        <div><h2>Recent orders</h2><p class="kd-muted">Latest activity across all statuses</p></div>
+        <a class="kd-link" href="{{ d.links.orders }}">View all <i class="fas fa-arrow-right"></i></a>
+      </header>
+      {% if d.recent %}
+      <div class="table-responsive">
+        <table class="kd-table">
+          <thead><tr><th>Order</th><th class="hide-sm">Customer</th><th>Status</th><th class="r">Total</th><th class="r hide-sm">Placed</th></tr></thead>
+          <tbody>
+            {% for o in d.recent %}
+            <tr>
+              <td><a href="{{ o.url }}" class="kd-code">{{ o.code }}</a></td>
+              <td class="hide-sm"><span class="kd-trunc">{{ o.customer }}</span></td>
+              <td><span class="kd-badge" style="--c:{{ o.colour }}">{{ o.status }}</span></td>
+              <td class="r kd-strong">{{ o.total }}</td>
+              <td class="r kd-muted hide-sm" title="{{ o.when|date:'j M Y, H:i' }}">{{ o.when|timesince }} ago</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="kd-empty"><i class="fas fa-receipt"></i><p>No orders yet. New orders will show up here.</p></div>
+      {% endif %}
+    </section>
+
+    {# ---------- Right column ---------- #}
+    <div class="kd-span-4 kd-col">
+      <section class="kd-card">
+        <header class="kd-card-head"><div><h2>Best sellers</h2><p class="kd-muted">Units sold · {{ d.period_label }}</p></div></header>
+        {% if d.top_products %}
+        <ul class="kd-rank">
+          {% for p in d.top_products %}
+          <li>
+            <div class="kd-rank-row"><a href="{{ p.url }}" class="kd-trunc">{{ p.name }}</a><b>{{ p.units }}</b></div>
+            <div class="kd-meter"><span style="width:{{ p.pct }}%"></span></div>
+            <small class="kd-muted">{{ p.revenue }}</small>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="kd-empty sm"><p>No sales in this period yet.</p></div>
+        {% endif %}
+      </section>
+
+      <section class="kd-card">
+        <header class="kd-card-head">
+          <div><h2>Low stock</h2><p class="kd-muted">{{ d.low_stock_threshold }} or fewer left</p></div>
+          <a class="kd-link" href="{{ d.links.products }}">Products <i class="fas fa-arrow-right"></i></a>
+        </header>
+        {% if d.low_stock %}
+        <ul class="kd-list">
+          {% for p in d.low_stock %}
+          <li><a href="{{ p.url }}" class="kd-trunc">{{ p.name }}</a><span class="kd-pill-warn">{{ p.qty }} left</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="kd-empty sm"><i class="fas fa-circle-check"></i><p>Stock levels look healthy.</p></div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+
+  {# ---------- Quick actions ---------- #}
+  <section class="kd-quick">
+    <a href="{{ d.links.add_product }}"><i class="fas fa-box-open"></i><span>Add product</span></a>
+    <a href="{{ d.links.orders }}"><i class="fas fa-file-invoice"></i><span>Manage orders</span></a>
+    <a href="{{ d.links.payments }}"><i class="fas fa-money-check-dollar"></i><span>Payments</span></a>
+    <a href="{{ d.links.hero }}"><i class="fas fa-bullhorn"></i><span>Homepage banners</span></a>
+    <a href="{{ d.links.deals }}"><i class="fas fa-hourglass-half"></i><span>Countdown deals</span></a>
+    <a href="{{ d.links.reviews }}"><i class="fas fa-star"></i><span>Reviews</span></a>
+  </section>
+
+  <p class="kd-foot kd-muted">{{ d.catalog.products }} product{{ d.catalog.products|pluralize }} in the catalogue · {{ d.catalog.live }} available to buy · Updated {{ d.generated|date:"H:i" }} UTC</p>
+</div>
+{% endblock %}

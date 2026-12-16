@@ -100,6 +100,11 @@ def admin_login(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated and request.user.is_staff and request.user.is_verified():
         return redirect(_safe_next(request))
 
+    if request.method == "GET" and request.GET.get("restart"):
+        # "Use a different account": drop the half-finished sign-in.
+        request.session.pop(MFA_SESSION_USER_KEY, None)
+        request.session.pop(MFA_SESSION_NEXT_KEY, None)
+
     pending_user = _pending_user(request)
     if pending_user and request.method == "POST" and request.POST.get("stage") == "otp":
         setup = not bool(_confirmed_device(pending_user))

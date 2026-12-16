@@ -105,6 +105,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "kbee.context_processors.brand",
             ],
         },
     }
@@ -155,6 +156,7 @@ USE_TZ = True
 # -----------------------------------------------------------------------------
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "assets"]
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
@@ -391,7 +393,7 @@ SESSION_COOKIE_SAMESITE = config("SESSION_COOKIE_SAMESITE", default="None" if IS
 CSRF_COOKIE_SAMESITE = config("CSRF_COOKIE_SAMESITE", default="None" if IS_PRODUCTION else "Lax")
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
-X_FRAME_OPTIONS = "DENY"
+X_FRAME_OPTIONS = "SAMEORIGIN"  # admin popups / receipt preview are same-origin iframes
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_HSTS_SECONDS = config("SECURE_HSTS_SECONDS", default=31536000 if IS_PRODUCTION else 0, cast=int)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = config("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=IS_PRODUCTION, cast=env_bool)
@@ -469,13 +471,59 @@ LOGGING = {
 # -----------------------------------------------------------------------------
 # JAZZMIN SETTINGS
 # -----------------------------------------------------------------------------
+from jazzmin.menu import Group as NavGroup, Link as NavLink, Model as NavModel  # noqa: E402
+
+# Grouped admin sidebar (replaces Jazzmin's one-list-per-app menu)
+ADMIN_SIDE_MENU = [
+    NavGroup("Sales", icon="fas fa-chart-line", items=[
+        NavModel("store.order", "Orders", icon="fas fa-file-invoice"),
+        NavModel("store.payment", "Payments", icon="fas fa-money-check-dollar"),
+    ]),
+    NavGroup("Catalogue", icon="fas fa-boxes-stacked", items=[
+        NavModel("store.product", "Products", icon="fas fa-box-open"),
+        NavModel("store.category", "Categories", icon="fas fa-tags"),
+        NavModel("store.review", "Reviews", icon="fas fa-star"),
+    ]),
+    NavGroup("Storefront", icon="fas fa-store", items=[
+        NavLink("View store", BRAND["site_url"] + "/", icon="fas fa-store", new_window=True),
+        NavModel("store.heroitem", "Homepage banners", icon="fas fa-bullhorn"),
+        NavModel("store.countdowndeal", "Countdown deals", icon="fas fa-hourglass-half"),
+        NavModel("store.hotitem", "Hot items", icon="fas fa-fire"),
+    ]),
+    NavGroup("Customers", icon="fas fa-users", items=[
+        NavModel("store.customer", "Customers", icon="fas fa-user-check"),
+        NavModel("store.address", "Addresses", icon="fas fa-address-book"),
+        NavModel("store.accountdetail", "Account details", icon="fas fa-id-card"),
+        NavModel("store.wishlistitem", "Wishlists", icon="fas fa-heart"),
+        NavModel("store.cart", "Carts", icon="fas fa-cart-shopping"),
+        NavModel("store.cartitem", "Cart items", icon="fas fa-basket-shopping"),
+    ]),
+    NavGroup("Shipping & checkout", icon="fas fa-truck-fast", items=[
+        NavModel("store.shippingregion", "Shipping regions", icon="fas fa-map-location-dot"),
+        NavModel("store.shippingtown", "Shipping towns", icon="fas fa-location-dot"),
+        NavModel("store.checkoutcharge", "Checkout charges", icon="fas fa-percent"),
+    ]),
+    NavGroup("Staff & security", icon="fas fa-shield-halved", items=[
+        NavModel("auth.user", "Users", icon="fas fa-user-shield"),
+        NavModel("auth.group", "Groups", icon="fas fa-users"),
+        NavModel("otp_totp.totpdevice", "Authenticator devices", icon="fas fa-mobile-screen"),
+        NavModel("axes.accessattempt", "Sign-in attempts", icon="fas fa-right-to-bracket"),
+        NavModel("axes.accesslog", "Access log", icon="fas fa-list-check"),
+        NavModel("axes.accessfailurelog", "Failed sign-ins", icon="fas fa-triangle-exclamation"),
+    ]),
+]
+
 JAZZMIN_SETTINGS = {
     "site_title": "Kbee Admin",
     "site_header": "Kbee Computers",
     "site_brand": "Kbee Admin",
-    "site_logo": None,
-    "login_logo": None,
-    "login_logo_dark": None,
+    "site_logo": "kbee/logo.jpeg",
+    "login_logo": "kbee/logo.jpeg",
+    "login_logo_dark": "kbee/logo.jpeg",
+    "site_logo_classes": "rounded-3",
+    "site_icon": "kbee/logo.jpeg",
+    "custom_css": "kbee/admin.css",
+    "custom_js": "kbee/admin.js",
     "welcome_sign": "Welcome to Kbee Computers Admin",
     "copyright": "Kbee Computers",
 
@@ -490,11 +538,12 @@ JAZZMIN_SETTINGS = {
 
     "usermenu_links": [
         {"model": "auth.user"},
-        {"name": "API Docs", "url": "/api/schema/swagger-ui/", "new_window": True},
+        {"name": "View store", "url": BRAND["site_url"] + "/", "new_window": True},
     ],
 
+    "side_menu": ADMIN_SIDE_MENU,
     "show_sidebar": True,
-    "navigation_expanded": True,
+    "navigation_expanded": False,  # groups collapse; the current page's group opens
     "hide_apps": [],
     "hide_models": [],
 
@@ -525,7 +574,7 @@ JAZZMIN_SETTINGS = {
         "store": [
             {
                 "name": "Open Frontend",
-                "url": "https://kbeecomputersgh.com/",
+                "url": BRAND["site_url"] + "/",
                 "icon": "fas fa-external-link-alt",
                 "new_window": True,
             }
@@ -577,11 +626,13 @@ JAZZMIN_SETTINGS = {
 }
 
 JAZZMIN_UI_TWEAKS = {
-    "theme": "simplex",
-    "navbar": "navbar-dark",
-    "sidebar": "sidebar-dark-primary",
-    "sidebar_fixed": True,
-    "footer_fixed": False,
-    "theme_appearance": "auto",
-    "brand_colour": "navbar-primary",
+    "theme": "default",
+    "default_theme_mode": "light",
+    "primary": "#1a1a1d",          # Kbee black; yellow accents come from kbee/admin.css
+    "navbar": "bg-body",
+    "navbar_theme": "light",
+    "sidebar": "bg-black",
+    "sidebar_theme": "dark",
+    "navbar_fixed": True,
+    "sidebar_nav_child_indent": True,
 }

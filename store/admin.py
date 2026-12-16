@@ -219,8 +219,8 @@ class CustomerAdmin(admin.ModelAdmin):
     @admin.display(description="Type", ordering="is_guest")
     def customer_type(self, obj: Customer):
         if obj.is_guest:
-            return format_html('<span style="font-weight:600;color:#92400e;">Guest</span>')
-        return format_html('<span style="font-weight:600;color:#065f46;">Registered</span>')
+            return mark_safe('<span style="font-weight:600;color:#92400e;">Guest</span>')
+        return mark_safe('<span style="font-weight:600;color:#065f46;">Registered</span>')
 
     @admin.display(description="Firebase UID")
     def firebase_uid_short(self, obj: Customer):
@@ -433,8 +433,8 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="Type")
     def customer_type(self, obj: Order):
         if obj.customer.is_guest:
-            return format_html('<span style="font-weight:600;color:#92400e;">Guest</span>')
-        return format_html('<span style="font-weight:600;color:#065f46;">Registered</span>')
+            return mark_safe('<span style="font-weight:600;color:#92400e;">Guest</span>')
+        return mark_safe('<span style="font-weight:600;color:#065f46;">Registered</span>')
 
     @admin.display(description="Receipt")
     def receipt_link(self, obj: Order):
