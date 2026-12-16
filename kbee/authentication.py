@@ -13,11 +13,49 @@ from rest_framework.authentication import BaseAuthentication
 log = logging.getLogger(__name__)
 
 
+def _env(name: str) -> str:
+    """Env value with surrounding quotes removed (some env editors keep them)."""
+    value = (os.environ.get(name) or "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value
+
+
+def service_account_from_env() -> Optional[dict]:
+    """
+    Build the service-account info from separate env vars, as found in the
+    Firebase service-account JSON file:
+        FIREBASE_PROJECT_ID     <- "project_id"
+        FIREBASE_CLIENT_EMAIL   <- "client_email"
+        FIREBASE_PRIVATE_KEY    <- "private_key" (one line, keep the \\n sequences)
+        FIREBASE_PRIVATE_KEY_ID <- "private_key_id" (optional)
+        FIREBASE_CLIENT_ID      <- "client_id" (optional)
+    """
+    client_email = _env("FIREBASE_CLIENT_EMAIL")
+    private_key = _env("FIREBASE_PRIVATE_KEY")
+    if not (client_email and private_key):
+        return None
+    # Env editors store the key on one line with literal "\n": restore real newlines.
+    private_key = private_key.replace("\\n", "\n")
+    if not private_key.endswith("\n"):
+        private_key += "\n"
+    return {
+        "type": "service_account",
+        "project_id": _env("FIREBASE_PROJECT_ID") or client_email.split("@")[-1].split(".")[0],
+        "private_key_id": _env("FIREBASE_PRIVATE_KEY_ID"),
+        "private_key": private_key,
+        "client_email": client_email,
+        "client_id": _env("FIREBASE_CLIENT_ID"),
+        "token_uri": "https://oauth2.googleapis.com/token",
+    }
+
+
 @lru_cache(maxsize=1)
 def firebase_app_ready() -> bool:
     if firebase_admin._apps:
         return True
 
+    env_service_account = service_account_from_env()
     credentials_file = (
         os.environ.get("FIREBASE_CREDENTIALS_FILE")
         or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
@@ -31,7 +69,9 @@ def firebase_app_ready() -> bool:
     ).strip()
 
     try:
-        if credentials_file:
+        if env_service_account:
+            firebase_admin.initialize_app(credentials.Certificate(env_service_account))
+        elif credentials_file:
             firebase_admin.initialize_app(credentials.Certificate(credentials_file))
         elif raw_credentials:
             firebase_admin.initialize_app(credentials.Certificate(json.loads(raw_credentials)))
