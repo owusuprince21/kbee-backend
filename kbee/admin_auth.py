@@ -129,7 +129,3 @@ def admin_login(request: HttpRequest) -> HttpResponse:
 
     logout(request)
     return render(request, "admin/password_login.html", {"next": _safe_next(request)})
-
-
-def index_page(request: HttpRequest) -> HttpResponse:
-    return render(request, "index.html")

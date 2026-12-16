@@ -1,13 +1,13 @@
 from django.contrib import admin
 from django.contrib.auth import logout
 from django.conf import settings
-from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import path, include
 from django.conf.urls.static import static
 from django_otp.admin import OTPAdminSite
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView  # optional but recommended
-from .admin_auth import admin_login, index_page
+from .admin_auth import admin_login
+from .status import health_check, index_page
 
 admin.site.__class__ = OTPAdminSite
 
@@ -15,10 +15,6 @@ admin.site.__class__ = OTPAdminSite
 def admin_logout_compat(request):
     logout(request)
     return redirect("admin:login")
-
-
-def health_check(request):
-    return JsonResponse({"status": "ok"})
 
 
 urlpatterns = [

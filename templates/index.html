@@ -3,34 +3,99 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kbee Computers API</title>
+    <meta name="robots" content="noindex" />
+    <title>{{ brand.name|default:"Kbee Computers" }} API · {{ overall|title }}</title>
     <style>
-      :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f7f8fb; color: #111827; }
-      main { width: min(680px, calc(100% - 32px)); border: 1px solid #e5e7eb; border-radius: 18px; background: #fff; padding: 40px; box-shadow: 0 18px 60px rgba(15, 23, 42, .08); }
-      h1 { margin: 0 0 12px; font-size: clamp(32px, 5vw, 48px); letter-spacing: -.02em; }
-      p { margin: 0; color: #4b5563; line-height: 1.7; }
-      .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
-      a { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; border-radius: 10px; padding: 0 16px; font-weight: 700; text-decoration: none; }
-      .primary { background: #111827; color: #fff; }
-      .secondary { border: 1px solid #d1d5db; color: #111827; }
-      .status { display: inline-flex; margin-bottom: 18px; border-radius: 999px; background: #ecfdf5; color: #047857; padding: 6px 10px; font-size: 13px; font-weight: 700; }
+      :root { color-scheme: dark; --yellow: #ffcc00; --ink: #0b0b0c; --card: #141416; --line: #26272b; --muted: #9a9ca1; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 16px;
+             background: radial-gradient(1200px 600px at 50% -10%, #1d1d20 0%, var(--ink) 60%);
+             color: #f4f4f5; font-family: "Segoe UI", Roboto, Inter, system-ui, -apple-system, sans-serif; }
+      main { width: min(720px, 100%); }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+              box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+      .bar { height: 4px; background: var(--yellow); }
+      header { display: flex; align-items: center; gap: 18px; padding: 28px 32px 8px; }
+      header img { width: 64px; height: 64px; border-radius: 12px; background: #000; object-fit: cover; }
+      header .t { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--yellow); font-weight: 700; }
+      header h1 { margin: 4px 0 0; font-size: clamp(22px, 4vw, 28px); letter-spacing: -.01em; }
+      .hero { padding: 18px 32px 26px; }
+      .pill { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px;
+              font-weight: 700; font-size: 15px; border: 1px solid; }
+      .pill.operational { color: #bbf7d0; background: rgba(34,197,94,.1); border-color: rgba(34,197,94,.35); }
+      .pill.degraded { color: #fde68a; background: rgba(245,158,11,.1); border-color: rgba(245,158,11,.35); }
+      .pill.down { color: #fecaca; background: rgba(239,68,68,.1); border-color: rgba(239,68,68,.35); }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; position: relative; }
+      .operational .dot { background: var(--ok); box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: pulse 2s infinite; }
+      .degraded .dot { background: var(--warn); }
+      .down .dot { background: var(--bad); }
+      @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 10px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+      .hero p { margin: 14px 0 0; color: var(--muted); line-height: 1.6; }
+      .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .stat { padding: 18px 24px; }
+      .stat + .stat { border-left: 1px solid var(--line); }
+      .stat .k { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+      .stat .v { margin-top: 6px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      ul { list-style: none; margin: 0; padding: 8px 32px 16px; }
+      li { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+      li:last-child { border-bottom: 0; }
+      li .s { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+      li .s i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .ok i { background: var(--ok); } .no i { background: var(--warn); } .bad i { background: var(--bad); }
+      .actions { display: flex; flex-wrap: wrap; gap: 12px; padding: 18px 32px 30px; }
+      .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 10px; font-weight: 700; text-decoration: none; }
+      .primary { background: var(--yellow); color: #111; }
+      .secondary { border: 1px solid #3a3b40; color: #f4f4f5; }
+      footer { text-align: center; color: #6b6e74; font-size: 12px; margin-top: 18px; }
+      @media (max-width: 560px) {
+        header, .hero, ul, .actions { padding-left: 20px; padding-right: 20px; }
+        .stats { grid-template-columns: 1fr; }
+        .stat + .stat { border-left: 0; border-top: 1px solid var(--line); }
+      }
     </style>
   </head>
   <body>
     <main>
-      <span class="status">API online</span>
-      <h1>Welcome to Kbee Computers Backend</h1>
-      <p>
-        This Django service powers the Kbee Computers storefront, checkout, reviews,
-        receipts, and admin operations. Public storefront traffic should use the
-        deployed frontend, while staff can manage catalog and orders through the
-        secured admin dashboard.
-      </p>
-      <div class="actions">
-        <a class="primary" href="/admin/">Open Admin</a>
-        <a class="secondary" href="/api/health/">Health Check</a>
+      <div class="card">
+        <div class="bar"></div>
+        <header>
+          {% if brand.logo_url %}<img src="{{ brand.logo_url }}" alt="" onerror="this.remove()" />{% endif %}
+          <div>
+            <div class="t">Backend API</div>
+            <h1>{{ brand.name|default:"Kbee Computers" }}</h1>
+          </div>
+        </header>
+
+        <section class="hero">
+          <span class="pill {{ overall }}"><span class="dot"></span>
+            {% if overall == "operational" %}All systems operational{% elif overall == "degraded" %}Running, some services need setup{% else %}Database unavailable{% endif %}
+          </span>
+          <p>This service powers the {{ brand.name|default:"Kbee Computers" }} storefront: catalog, checkout, payments, receipts and order emails.</p>
+        </section>
+
+        <div class="stats">
+          <div class="stat"><div class="k">Server</div><div class="v">Running</div></div>
+          <div class="stat"><div class="k">Uptime</div><div class="v">{{ uptime }}</div></div>
+          <div class="stat"><div class="k">Database</div><div class="v">{% if db.ok %}{{ db.latency_ms }} ms{% else %}Offline{% endif %}</div></div>
+        </div>
+
+        <ul>
+          <li><span>Database</span>
+            <span class="s {% if db.ok %}ok{% else %}bad{% endif %}"><i></i>{% if db.ok %}Operational{% else %}Unavailable{% endif %}</span></li>
+          {% for s in services %}
+          <li><span>{{ s.name }}</span><span class="s {% if s.ok %}ok{% else %}no{% endif %}"><i></i>{{ s.detail }}</span></li>
+          {% endfor %}
+        </ul>
+
+        <div class="actions">
+          <a class="primary" href="{{ brand.site_url|default:'/' }}">Visit the store</a>
+          <a class="secondary" href="/admin/">Staff admin</a>
+          <a class="secondary" href="/api/health/">Health check</a>
+        </div>
       </div>
+      <footer>
+        Checked {{ server_time }}{% if version %} · build {{ version }}{% endif %} · &copy; {{ year }} {{ brand.name|default:"Kbee Computers" }}
+      </footer>
     </main>
   </body>
 </html>
