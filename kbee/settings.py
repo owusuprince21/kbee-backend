@@ -22,11 +22,24 @@ SECRET_KEY = config("SECRET_KEY", default="django-insecure-change-this-in-produc
 DEBUG = config("DJANGO_DEBUG", default=config("DEBUG", default=True), cast=env_bool)
 IS_PRODUCTION = not DEBUG
 
-ALLOWED_HOSTS = config(
-    "ALLOWED_HOSTS",
-    default="localhost,127.0.0.1",
-    cast=lambda v: [h.strip() for h in v.split(",") if h.strip()],
-)
+def _host_only(value: str) -> str:
+    """'https://api.example.com/' or '"api.example.com:443"' -> 'api.example.com'."""
+    v = value.strip().strip("\"'").strip()
+    if "://" in v:
+        v = v.split("://", 1)[1]
+    v = v.split("/", 1)[0]
+    if v.count(":") == 1:  # drop port, keep IPv6 literals untouched
+        v = v.split(":", 1)[0]
+    return v.lower()
+
+
+ALLOWED_HOSTS = [
+    h for h in (_host_only(x) for x in config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")) if h
+]
+# The backend's own public host (from SITE_BASE_URL) is always allowed.
+_site_host = _host_only(config("SITE_BASE_URL", default=""))
+if _site_host and _site_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_site_host)
 
 if IS_PRODUCTION and SECRET_KEY == "django-insecure-change-this-in-production":
     raise ImproperlyConfigured("SECRET_KEY must be set in production.")
@@ -434,6 +447,23 @@ BRAND = {
     "support_phone": config("SUPPORT_PHONE", default="+233 24 814 7215"),
     "whatsapp_url": config("SUPPORT_WHATSAPP_URL", default="https://wa.me/233248147215"),
     "address": config("BRAND_ADDRESS", default="Accra Kingsway Building, Shop No. 99, Accra, Ghana"),
+}
+
+# -----------------------------------------------------------------------------
+# Logging: warnings/errors to stdout so they appear in Dokploy / docker logs
+# (e.g. rejected hosts, 500 errors). Django's default sends these nowhere.
+# -----------------------------------------------------------------------------
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "[{levelname}] {name}: {message}", "style": "{"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": config("LOG_LEVEL", default="INFO")},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+    },
 }
 
 # -----------------------------------------------------------------------------

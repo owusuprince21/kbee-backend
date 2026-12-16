@@ -43,7 +43,8 @@ RUN DJANGO_DEBUG=False \
     DATABASE_URL=postgres://build:build@localhost:5432/build \
     python manage.py collectstatic --noinput \
     && chmod +x /app/docker-entrypoint.sh \
-    && chown -R app:app /app/staticfiles
+    && chown -R app:app /app/staticfiles \
+    && chown app:app /app
 
 USER app
 
