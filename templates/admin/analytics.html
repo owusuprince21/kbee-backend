@@ -1,0 +1,238 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block title %}Site analytics | Kbee Admin{% endblock %}
+{% block bodyclass %}{{ block.super }} dashboard kbee-dashboard{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+<div class="kd ka">
+  {# ---------- Header ---------- #}
+  <div class="kd-head">
+    <div>
+      <p class="kd-eyebrow">{{ a.generated|date:"l, j F Y · H:i" }} UTC</p>
+      <h1 class="kd-title">Site analytics</h1>
+      <p class="kd-sub">Visitors to the storefront · {{ a.period_label|lower }}. Bots and crawlers are excluded.</p>
+    </div>
+    <div class="kd-head-actions">
+      <div class="kd-range" role="tablist" aria-label="Period">
+        {% for r, label in a.ranges %}<a href="?range={{ r }}" class="{% if r == a.days %}active{% endif %}" role="tab">{{ label }}</a>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  {# ---------- Live + today ---------- #}
+  <div class="ka-strip">
+    <section class="kd-card ka-live">
+      <div class="ka-live-top"><span class="ka-pulse" aria-hidden="true"></span><span class="kd-kpi-label">Active right now</span></div>
+      <div class="ka-live-num" id="ka-active">{{ a.live.active }}</div>
+      <p class="kd-muted ka-small">visitors in the last 5 minutes · updates every 15 s</p>
+    </section>
+    <section class="kd-card ka-today">
+      <div class="kd-kpi-label">Today</div>
+      <div class="ka-today-grid">
+        <div><b>{{ a.today.visitors }}</b><span>visitors</span></div>
+        <div><b>{{ a.today.visits }}</b><span>visits</span></div>
+        <div><b>{{ a.today.pageviews }}</b><span>page views</span></div>
+        <div><b>{{ a.today.new }}</b><span>new visitors</span></div>
+      </div>
+    </section>
+  </div>
+
+  {# ---------- KPIs for the range ---------- #}
+  <div class="kd-kpis">
+    {% for k in a.kpis %}
+    <div class="kd-card kd-kpi">
+      <div class="kd-kpi-top"><span class="kd-kpi-label">{{ k.label }}</span><span class="kd-kpi-icon"><i class="fas {{ k.icon }}"></i></span></div>
+      <div class="kd-kpi-value">{{ k.value }}</div>
+      <div class="kd-kpi-foot">
+        {% if k.change %}<span class="kd-delta {% if k.change.up %}up{% else %}down{% endif %}"><i class="fas {% if k.change.up %}fa-arrow-trend-up{% else %}fa-arrow-trend-down{% endif %}"></i> {{ k.change.label }}</span>{% endif %}
+        <span class="kd-muted">{{ k.hint }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="kd-grid">
+    {# ---------- Traffic chart ---------- #}
+    <section class="kd-card kd-span-8">
+      <header class="kd-card-head">
+        <div><h2>Traffic</h2><p class="kd-muted">{% if a.days == 1 %}Per hour today{% else %}Per day · {{ a.period_label }}{% endif %}</p></div>
+        <div class="ka-legend"><span><i class="ka-sw pv"></i>Page views</span><span><i class="ka-sw uv"></i>Visitors</span></div>
+      </header>
+      {% if a.chart.has_data %}
+      <svg class="kd-chart" viewBox="0 0 {{ a.chart.width }} {{ a.chart.height }}" preserveAspectRatio="none" role="img" aria-label="Visitors and page views">
+        {% for g in a.chart.grid %}
+          <line x1="{{ a.chart.pad_l }}" x2="{{ a.chart.width }}" y1="{{ g.y }}" y2="{{ g.y }}" class="grid"/>
+          <text x="{{ a.chart.pad_l|add:'-8' }}" y="{{ g.y }}" class="ylab" text-anchor="end" dominant-baseline="middle">{{ g.label }}</text>
+        {% endfor %}
+        {% for b in a.chart.bars %}
+          <g><title>{{ b.title }}</title>
+            <rect x="{{ b.x }}" y="{{ b.vy }}" width="{{ b.w }}" height="{{ b.vh }}" rx="2" class="ka-pv"/>
+            <rect x="{{ b.x }}" y="{{ b.uy }}" width="{{ b.w }}" height="{{ b.uh }}" rx="2" class="ka-uv"/>
+          </g>
+          {% if b.label %}<text x="{{ b.lx }}" y="{{ a.chart.label_y }}" class="xlab" text-anchor="middle">{{ b.label }}</text>{% endif %}
+        {% endfor %}
+      </svg>
+      {% else %}
+      <div class="kd-empty"><i class="fas fa-chart-column"></i><p>No visits in this period yet. Traffic appears here as soon as people browse the store.</p></div>
+      {% endif %}
+    </section>
+
+    {# ---------- Live list ---------- #}
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Live now</h2><p class="kd-muted">Pages being viewed</p></div></header>
+      <ul class="kd-list" id="ka-live-pages">
+        {% for p in a.live.pages %}<li><span class="kd-trunc">{{ p.path }}</span><b>{{ p.count }}</b></li>
+        {% empty %}<li class="kd-muted">Nobody on the site right now.</li>{% endfor %}
+      </ul>
+    </section>
+
+    {# ---------- Top pages ---------- #}
+    <section class="kd-card kd-span-8">
+      <header class="kd-card-head"><div><h2>Top pages</h2><p class="kd-muted">Page views · {{ a.period_label }}</p></div></header>
+      {% if a.top_pages %}
+      <div class="table-responsive">
+        <table class="kd-table">
+          <thead><tr><th>Page</th><th class="r">Views</th><th class="r">Visits</th></tr></thead>
+          <tbody>
+          {% for p in a.top_pages %}
+            <tr>
+              <td><div class="ka-cellbar"><span style="width:{{ p.pct }}%"></span><a href="{{ brand.site_url|default:'' }}{{ p.path }}" target="_blank" rel="noopener" class="kd-trunc ka-path">{{ p.path }}</a></div></td>
+              <td class="r kd-strong">{{ p.n }}</td><td class="r kd-muted">{{ p.visits }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<div class="kd-empty sm"><p>No page views yet.</p></div>{% endif %}
+    </section>
+
+    {# ---------- Devices ---------- #}
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Devices</h2><p class="kd-muted">Share of visits</p></div></header>
+      {% if a.devices %}
+      <div class="kd-stack" aria-hidden="true">
+        {% for d in a.devices %}<span class="ka-dev-{{ d.key|default:'other' }}" style="width:{{ d.pct }}%"></span>{% endfor %}
+      </div>
+      <ul class="kd-list">
+        {% for d in a.devices %}<li><span><i class="fas {{ d.icon }} ka-ico"></i>{{ d.label }}</span><span><b>{{ d.pct }}%</b> <span class="kd-muted">({{ d.count }})</span></span></li>{% endfor %}
+      </ul>
+      <p class="kd-muted ka-small">{{ a.new_visitors }} new · {{ a.returning }} returning visitors · {{ a.signed_in }} signed-in visits</p>
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Countries</h2><p class="kd-muted">Visits by country</p></div></header>
+      {% if a.countries %}
+      <ul class="kd-rank">
+        {% for c in a.countries %}
+        <li><div class="kd-rank-row"><span class="ka-country" data-code="{{ c.key }}">{{ c.label }}</span><b>{{ c.count }}</b></div><div class="kd-meter"><span style="width:{{ c.pct }}%"></span></div></li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Browsers</h2><p class="kd-muted">Visits by browser</p></div></header>
+      {% if a.browsers %}
+      <ul class="kd-rank">
+        {% for c in a.browsers %}<li><div class="kd-rank-row"><span>{{ c.label }}</span><b>{{ c.pct }}%</b></div><div class="kd-meter"><span style="width:{{ c.pct }}%"></span></div></li>{% endfor %}
+      </ul>
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Operating systems</h2><p class="kd-muted">Visits by OS</p></div></header>
+      {% if a.os %}
+      <ul class="kd-rank">
+        {% for c in a.os %}<li><div class="kd-rank-row"><span>{{ c.label }}</span><b>{{ c.pct }}%</b></div><div class="kd-meter"><span style="width:{{ c.pct }}%"></span></div></li>{% endfor %}
+      </ul>
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Traffic sources</h2><p class="kd-muted">Where visits came from</p></div></header>
+      {% if a.referrers %}
+      <ul class="kd-rank">
+        {% for c in a.referrers %}<li><div class="kd-rank-row"><span class="kd-trunc">{{ c.label }}</span><b>{{ c.count }}</b></div><div class="kd-meter"><span style="width:{{ c.pct }}%"></span></div></li>{% endfor %}
+      </ul>
+      {% if a.utm %}<p class="kd-muted ka-small">Campaigns: {% for u in a.utm %}{{ u.label }} ({{ u.count }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+    <section class="kd-card kd-span-4">
+      <header class="kd-card-head"><div><h2>Entry pages</h2><p class="kd-muted">First page of each visit</p></div></header>
+      {% if a.entry_pages %}
+      <ul class="kd-rank">
+        {% for c in a.entry_pages %}<li><div class="kd-rank-row"><span class="kd-trunc ka-path">{{ c.label }}</span><b>{{ c.count }}</b></div><div class="kd-meter"><span style="width:{{ c.pct }}%"></span></div></li>{% endfor %}
+      </ul>
+      {% else %}<div class="kd-empty sm"><p>No data yet.</p></div>{% endif %}
+    </section>
+
+    {# ---------- Live sessions table ---------- #}
+    <section class="kd-card kd-span-8">
+      <header class="kd-card-head"><div><h2>Active visitors</h2><p class="kd-muted">Seen in the last 5 minutes</p></div></header>
+      <div class="table-responsive">
+        <table class="kd-table">
+          <thead><tr><th>Page</th><th>Device</th><th class="hide-sm">Browser / OS</th><th>Country</th><th class="r hide-sm">Pages</th><th class="r">Time on site</th></tr></thead>
+          <tbody id="ka-live-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+{{ a.live|json_script:"ka-live-data" }}
+<script>
+(function () {
+  var names = null;
+  try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  function flag(code) {
+    if (!code || code.length !== 2) return '🌐';
+    return String.fromCodePoint.apply(null, code.toUpperCase().split('').map(function (c) { return 127397 + c.charCodeAt(0); }));
+  }
+  function country(code) {
+    if (!code) return '🌐 Unknown';
+    var n = code; try { n = names ? names.of(code) : code; } catch (e) {}
+    return flag(code) + ' ' + n;
+  }
+  document.querySelectorAll('.ka-country').forEach(function (el) { el.textContent = country(el.dataset.code); });
+
+  var icons = { mobile: 'fa-mobile-screen', tablet: 'fa-tablet-screen-button', desktop: 'fa-desktop' };
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function dur(s) { s = s || 0; var m = Math.floor(s / 60); return m ? m + 'm ' + String(s % 60).padStart(2, '0') + 's' : s + 's'; }
+
+  function render(data) {
+    document.getElementById('ka-active').textContent = data.active;
+    var pages = document.getElementById('ka-live-pages');
+    pages.innerHTML = data.pages.length
+      ? data.pages.map(function (p) { return '<li><span class="kd-trunc">' + esc(p.path) + '</span><b>' + p.count + '</b></li>'; }).join('')
+      : '<li class="kd-muted">Nobody on the site right now.</li>';
+    var rows = document.getElementById('ka-live-rows');
+    rows.innerHTML = data.sessions.length
+      ? data.sessions.map(function (s) {
+          return '<tr><td><span class="kd-trunc ka-path">' + esc(s.current_path) + '</span>' + (s.referrer_host ? '<div class="kd-muted ka-small">from ' + esc(s.referrer_host) + '</div>' : '') + '</td>' +
+            '<td><i class="fas ' + (icons[s.device] || 'fa-circle-question') + ' ka-ico"></i>' + esc(s.device) + '</td>' +
+            '<td class="hide-sm">' + esc(s.browser) + ' · ' + esc(s.os) + '</td>' +
+            '<td>' + esc(country(s.country)) + '</td>' +
+            '<td class="r hide-sm">' + s.pageviews + '</td><td class="r">' + dur(s.duration) + '</td></tr>';
+        }).join('')
+      : '<tr><td colspan="6" class="kd-muted">Nobody on the site right now.</td></tr>';
+  }
+  render(JSON.parse(document.getElementById('ka-live-data').textContent));
+
+  function poll() {
+    if (document.hidden) return;
+    fetch('{% url "admin-analytics-live" %}', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d) render(d); })
+      .catch(function () {});
+  }
+  setInterval(poll, 15000);
+  document.addEventListener('visibilitychange', poll);
+})();
+</script>
+{% endblock %}

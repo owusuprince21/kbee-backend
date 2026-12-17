@@ -71,6 +71,7 @@ INSTALLED_APPS = [
 
     # Local
     "store.apps.StoreConfig",
+    "analytics.apps.AnalyticsConfig",
 ]
 
 MIDDLEWARE = [
@@ -484,12 +485,25 @@ LOGGING = {
 }
 
 # -----------------------------------------------------------------------------
+# SITE ANALYTICS
+# -----------------------------------------------------------------------------
+# Shared secret between the storefront's /api/collect proxy and /api/analytics/collect/.
+# When set, only requests carrying it are accepted (recommended in production).
+ANALYTICS_INGEST_KEY = config("ANALYTICS_INGEST_KEY", default="")
+# Referrers from these hosts count as internal navigation, not a traffic source.
+ANALYTICS_OWN_HOSTS = [h.strip() for h in config("ANALYTICS_OWN_HOSTS", default="kbeecomputersgh.com,localhost").split(",") if h.strip()]
+
+# -----------------------------------------------------------------------------
 # JAZZMIN SETTINGS
 # -----------------------------------------------------------------------------
 from jazzmin.menu import Group as NavGroup, Link as NavLink, Model as NavModel  # noqa: E402
 
 # Grouped admin sidebar (replaces Jazzmin's one-list-per-app menu)
 ADMIN_SIDE_MENU = [
+    NavGroup("Analytics", icon="fas fa-chart-pie", items=[
+        NavLink("Site analytics", "admin-analytics", icon="fas fa-chart-pie", permissions=["analytics.view_visitsession"]),
+        NavModel("analytics.visitsession", "Visit log", icon="fas fa-list"),
+    ]),
     NavGroup("Sales", icon="fas fa-chart-line", items=[
         NavModel("store.order", "Orders", icon="fas fa-file-invoice"),
         NavModel("store.payment", "Payments", icon="fas fa-money-check-dollar"),

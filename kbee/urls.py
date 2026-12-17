@@ -8,6 +8,8 @@ from django_otp.admin import OTPAdminSite
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView  # optional but recommended
 from .admin_auth import admin_login
 from .status import health_check, index_page
+from analytics.dashboard import analytics_live, analytics_view
+from analytics.views import collect as analytics_collect
 
 admin.site.__class__ = OTPAdminSite
 
@@ -21,7 +23,10 @@ urlpatterns = [
     path("", index_page, name="index"),
     path("admin/login/", admin_login, name="admin-login"),
     path("admin/logout/", admin_logout_compat, name="admin-logout-compat"),
+    path("admin/analytics/", admin.site.admin_view(analytics_view), name="admin-analytics"),
+    path("admin/analytics/live/", admin.site.admin_view(analytics_live), name="admin-analytics-live"),
     path("admin/", admin.site.urls),
+    path("api/analytics/collect/", analytics_collect, name="analytics-collect"),
     path("api/health/", health_check, name="health-check"),
     path("", include("store.urls")),  # <-- app routes
 ]
