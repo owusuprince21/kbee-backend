@@ -57,7 +57,7 @@
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="font-size:14px;line-height:21px;color:#3a3d42;">
-                    <strong style="color:#111111;">Need help with your order?</strong><br>
+                    <strong style="color:#111111;">{{ help_heading|default:"Need help with your order?" }}</strong><br>
                     Reply to this email, call <a href="tel:{{ brand.support_phone|cut:' ' }}" style="color:#111111;font-weight:600;text-decoration:none;">{{ brand.support_phone }}</a>
                     or <a href="{{ brand.whatsapp_url }}" target="_blank" style="color:#111111;font-weight:600;">chat with us on WhatsApp</a>.
                   </td>
@@ -85,7 +85,7 @@
                 <a href="mailto:{{ brand.support_email }}" style="color:#8b8e94;">{{ brand.support_email }}</a> &middot; {{ brand.support_phone }}
               </p>
               <p style="margin:12px 0 0;font-size:11px;line-height:16px;color:#6b6e74;">
-                You are receiving this email because you placed an order with {{ brand.name }}.<br>
+                {% if footer_reason %}{{ footer_reason }}{% else %}You are receiving this email because you placed an order with {{ brand.name }}.{% endif %}<br>
                 &copy; {{ year }} {{ brand.name }}. All rights reserved.
               </p>
             </td>

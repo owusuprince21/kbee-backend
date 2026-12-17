@@ -91,3 +91,51 @@ class UnverifiedPasswordLoginTests(TestCase):
     def test_verified_password_and_google_accounts_pass(self):
         self.assertEqual(self.check(self.claims("password", True))["uid"], "u1")
         self.assertEqual(self.check(self.claims("google.com", True))["uid"], "u1")
+
+
+RESET_LINK = "https://kbee-computers-63bc2.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=RST999&apiKey=k&lang=en"
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", FRONTEND_BASE_URL="https://kbeecomputersgh.com")
+class SendPasswordResetTests(TestCase):
+    url = "/api/auth/send-password-reset/"
+
+    def setUp(self):
+        cache.clear()
+        p = mock.patch("store.auth_views.firebase_app_ready", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def post(self, email):
+        return self.client.post(self.url, {"email": email}, content_type="application/json")
+
+    @mock.patch("firebase_admin.auth.generate_password_reset_link", return_value=RESET_LINK)
+    @mock.patch("firebase_admin.auth.get_user_by_email")
+    def test_password_account_gets_branded_reset_link_to_our_site(self, get_user, _link):
+        get_user.return_value = fb_user(verified=True)
+        self.assertEqual(self.post("ama@example.com").status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn("Reset your password", mail.outbox[0].subject)
+        self.assertIn("https://kbeecomputersgh.com/auth/action?mode=resetPassword&amp;oobCode=RST999", html)
+        self.assertIn("Reset my password", html)
+        self.assertEqual(self.post("ama@example.com").status_code, 429)
+
+    @mock.patch("firebase_admin.auth.generate_password_reset_link")
+    @mock.patch("firebase_admin.auth.get_user_by_email")
+    def test_google_only_account_is_told_to_use_google(self, get_user, gen):
+        get_user.return_value = fb_user(verified=True, providers=("google.com",))
+        self.assertEqual(self.post("ama@example.com").status_code, 200)
+        gen.assert_not_called()
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn("You sign in with Google", html)
+        self.assertIn("https://kbeecomputersgh.com/signin", html)
+
+    @mock.patch("firebase_admin.auth.get_user_by_email")
+    def test_unknown_email_same_answer_no_mail(self, get_user):
+        from firebase_admin import auth as fa
+
+        get_user.side_effect = fa.UserNotFoundError("nope")
+        r = self.post("nobody@example.com")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)

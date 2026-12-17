@@ -238,7 +238,30 @@ def send_verification_email(email: str, verify_url: str, name: str = "") -> bool
             "email": email,
             "verify_url": verify_url,
             "customer_name": first or "there",
+            "help_heading": "Need help with your account?",
+            "footer_reason": "You are receiving this email because this address was used for a Kbee Computers account.",
             "preheader": "Confirm your email address to activate your Kbee Computers account.",
         },
         category="email-verification",
+    )
+
+
+def send_password_reset_email(email: str, reset_url: str, name: str = "", google_only: bool = False) -> bool:
+    first = (name or "").strip().split(" ")[0]
+    b = brand()
+    return send_branded_email(
+        to=[email],
+        subject=f"Reset your password | {b.get('name', 'Kbee Computers')}",
+        template="reset_password",
+        context={
+            "email": email,
+            "reset_url": reset_url,
+            "signin_url": f"{getattr(settings, 'FRONTEND_BASE_URL', '').rstrip('/')}/signin",
+            "google_only": google_only,
+            "customer_name": first or "there",
+            "help_heading": "Need help with your account?",
+            "footer_reason": "You are receiving this email because this address was used for a Kbee Computers account.",
+            "preheader": "Use this link to choose a new password for your Kbee Computers account.",
+        },
+        category="password-reset",
     )
