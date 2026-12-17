@@ -226,3 +226,19 @@ def send_order_status_email(order: Order, status: str | None = None) -> bool:
         category=content["category"],
         custom_variables={"order_code": order.code, "status": str(status)},
     )
+
+
+def send_verification_email(email: str, verify_url: str, name: str = "") -> bool:
+    first = (name or "").strip().split(" ")[0]
+    return send_branded_email(
+        to=[email],
+        subject=f"Verify your email | {brand().get('name', 'Kbee Computers')}",
+        template="verify_email",
+        context={
+            "email": email,
+            "verify_url": verify_url,
+            "customer_name": first or "there",
+            "preheader": "Confirm your email address to activate your Kbee Computers account.",
+        },
+        category="email-verification",
+    )

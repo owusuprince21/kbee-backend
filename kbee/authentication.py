@@ -124,7 +124,7 @@ def verified_firebase_claims(request) -> Optional[dict]:
         raise exceptions.AuthenticationFailed("Firebase authentication is not configured.")
 
     try:
-        return firebase_auth.verify_id_token(token, check_revoked=True)
+        claims = firebase_auth.verify_id_token(token, check_revoked=True)
     except Exception as exc:
         from django.conf import settings
 
@@ -133,6 +133,17 @@ def verified_firebase_claims(request) -> Optional[dict]:
             if debug_claims:
                 return debug_claims
         raise exceptions.AuthenticationFailed("Invalid Firebase ID token") from exc
+
+    # Email/password accounts can't be used until the address is verified
+    # (Google accounts arrive verified). The storefront shows "verify your email".
+    if password_account_unverified(claims):
+        raise exceptions.AuthenticationFailed({"detail": "Please verify your email address before signing in.", "code": "email_not_verified"})
+    return claims
+
+
+def password_account_unverified(claims: dict) -> bool:
+    provider = (claims.get("firebase") or {}).get("sign_in_provider") or ""
+    return provider == "password" and claims.get("email_verified") is not True
 
 
 def claim_email_is_verified(claims: dict) -> bool:

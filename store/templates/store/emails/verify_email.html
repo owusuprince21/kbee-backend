@@ -1,0 +1,28 @@
+{% extends "store/emails/base.html" %}
+{% block content %}
+<p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#a07f00;">Confirm your email</p>
+<h1 class="h1" style="margin:0 0 14px;font-size:28px;line-height:34px;font-weight:800;color:#111111;">One quick step to activate your account</h1>
+<p style="margin:0 0 10px;font-size:16px;line-height:25px;color:#3a3d42;">Hi {{ customer_name }},</p>
+<p style="margin:0 0 26px;font-size:16px;line-height:25px;color:#3a3d42;">Thanks for creating a {{ brand.name|default:"Kbee Computers" }} account. Please confirm that <strong style="color:#111111;">{{ email }}</strong> is your email address. Once it's confirmed you can sign in, save a wishlist and follow your orders.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+  <tr>
+    <td>
+      {% include "store/emails/_button.html" with url=verify_url label="Verify my email" variant="primary" %}
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">
+  <tr>
+    <td style="background:#fffbea;border:1px solid #ffe58a;border-radius:10px;padding:14px 18px;font-size:14px;line-height:21px;color:#3a3d42;">
+      This link works once and expires in about 3 days. If it has expired, sign in with your email and password and choose <strong style="color:#111111;">Resend verification email</strong>.
+    </td>
+  </tr>
+</table>
+
+<p style="margin:0 0 8px;font-size:13px;line-height:20px;color:#6b6e74;">Button not working? Copy this link into your browser:</p>
+<p style="margin:0 0 26px;font-size:13px;line-height:20px;word-break:break-all;"><a href="{{ verify_url }}" style="color:#a07f00;text-decoration:underline;">{{ verify_url }}</a></p>
+
+<p style="margin:0;font-size:14px;line-height:22px;color:#6b6e74;">Didn't create an account? You can ignore this email. Nobody can use the account until the address is confirmed.</p>
+{% endblock %}

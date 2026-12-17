@@ -1,0 +1,14 @@
+{% autoescape off %}{{ brand.name|upper }}
+CONFIRM YOUR EMAIL
+
+Hi {{ customer_name }},
+
+Thanks for creating a {{ brand.name|default:"Kbee Computers" }} account. Please confirm that {{ email }} is your email address. Once it's confirmed you can sign in, save a wishlist and follow your orders.
+
+Verify my email:
+{{ verify_url }}
+
+This link works once and expires in about 3 days. If it has expired, sign in with your email and password and choose "Resend verification email".
+
+Didn't create an account? You can ignore this email.
+{% endautoescape %}

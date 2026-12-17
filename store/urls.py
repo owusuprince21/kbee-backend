@@ -30,6 +30,7 @@ from .views_checkout import (
     VerifyPaymentView,
     PaystackWebhookView,
 )
+from .auth_views import send_verification
 
 router = DefaultRouter()
 
@@ -65,6 +66,7 @@ urlpatterns = [
     path("api/orders/receipt/<str:code>/download/", OrderReceiptView.as_view(), {"download": True}, name="order-receipt-download"),
 
     # ✅ Keep the router endpoints (all read-only browsing + homepage data)
+    path("api/auth/send-verification/", send_verification, name="auth-send-verification"),
     path("api/", include(router.urls)),
 
     path("api/cart/", cart_list, name="cart-list"),
