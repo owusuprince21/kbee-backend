@@ -177,7 +177,22 @@ if MEDIA_STORAGE == "s3":
     if _missing:
         raise ImproperlyConfigured(f"MEDIA_STORAGE=s3 needs: {', '.join(_missing)}")
 
-    _endpoint = config("AWS_S3_ENDPOINT_URL", default="") or None
+    def _normalize_s3_endpoint(raw: str) -> str | None:
+        """Keep only scheme://host[:port]. Cloudflare shows the S3 API URL with the bucket
+        appended (https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>); with that path,
+        every key would get the bucket name prefixed (kbee-media/media/...) and files for
+        other buckets would land inside this one."""
+        from urllib.parse import urlsplit
+
+        raw = (raw or "").strip()
+        if not raw:
+            return None
+        parts = urlsplit(raw)
+        if not parts.scheme or not parts.netloc:
+            return raw.rstrip("/")
+        return f"{parts.scheme}://{parts.netloc}"
+
+    _endpoint = _normalize_s3_endpoint(config("AWS_S3_ENDPOINT_URL", default=""))
     _is_r2 = bool(_endpoint and "r2.cloudflarestorage.com" in _endpoint)
     _public_domain = config("AWS_S3_CUSTOM_DOMAIN", default="").strip().strip("/")
     for _prefix in ("https://", "http://"):
