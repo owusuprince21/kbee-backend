@@ -533,7 +533,9 @@ ADMIN_SIDE_MENU = [
         NavModel("store.checkoutcharge", "Checkout charges", icon="fas fa-percent"),
     ]),
     NavGroup("Staff & security", icon="fas fa-shield-halved", items=[
-        NavModel("auth.user", "Users", icon="fas fa-user-shield"),
+        NavModel("auth.user", "Users & admins", icon="fas fa-user-shield"),
+        NavModel("store.adminsigninevent", "Admin sign-in log", icon="fas fa-key"),
+        NavModel("admin.logentry", "Admin activity log", icon="fas fa-clock-rotate-left"),
         NavModel("auth.group", "Groups", icon="fas fa-users"),
         NavModel("otp_totp.totpdevice", "Authenticator devices", icon="fas fa-mobile-screen"),
         NavModel("axes.accessattempt", "Sign-in attempts", icon="fas fa-right-to-bracket"),

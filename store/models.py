@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.db.models import UniqueConstraint
 from django.utils.text import slugify
@@ -990,3 +991,57 @@ class Payment(models.Model):
         if raw_payload:
             self.raw = {**(self.raw or {}), **raw_payload}
         self.save(update_fields=["status", "raw", "updated_at"])
+
+
+class StaffSecurity(models.Model):
+    """
+    Sign-in rules for admin (staff) accounts. New staff accounts, and accounts whose
+    password another admin has set, must choose their own password at the next sign-in
+    (before the authenticator step).
+    """
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="staff_security")
+    must_change_password = models.BooleanField(
+        default=True,
+        help_text="Ask for a new password at the next admin sign-in (before the authenticator step).",
+    )
+    password_changed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "staff sign-in rules"
+        verbose_name_plural = "staff sign-in rules"
+
+    def __str__(self):
+        return f"Sign-in rules for {self.user}"
+
+    @classmethod
+    def must_change(cls, user) -> bool:
+        return cls.objects.filter(user=user, must_change_password=True).exists()
+
+
+class AdminSignInEvent(models.Model):
+    """One step of an admin sign-in (or sign-out), for the security log."""
+
+    class Kind(models.TextChoices):
+        PASSWORD_OK = "password_ok", "Password accepted"
+        PASSWORD_FAILED = "password_failed", "Wrong username or password"
+        PASSWORD_CHANGED = "password_changed", "Chose own password"
+        MFA_SETUP = "mfa_setup", "Set up authenticator app"
+        MFA_OK = "mfa_ok", "Signed in (code accepted)"
+        MFA_FAILED = "mfa_failed", "Wrong authenticator code"
+        SIGNED_OUT = "signed_out", "Signed out"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="admin_sign_in_events")
+    username = models.CharField(max_length=150, blank=True, help_text="As typed, also kept when no account matched.")
+    kind = models.CharField(max_length=20, choices=Kind.choices, db_index=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name = "admin sign-in"
+        verbose_name_plural = "admin sign-in log"
+
+    def __str__(self):
+        return f"{self.username or self.user} · {self.get_kind_display()}"

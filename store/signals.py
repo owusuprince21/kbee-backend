@@ -47,3 +47,20 @@ def _email_on_status_change(sender, instance: Order, created=False, raw=False, u
             log.exception("Failed to send status email for order %s", order_id)
 
     transaction.on_commit(_send)
+
+
+# ---------------------------------------------------------------- staff accounts
+from django.contrib.auth import get_user_model  # noqa: E402
+
+from .models import StaffSecurity  # noqa: E402
+
+
+@receiver(post_save, sender=get_user_model(), dispatch_uid="staff_must_change_password")
+def _new_staff_must_change_password(sender, instance, created=False, raw=False, **kwargs):
+    """Every new admin account signs in with a temporary password and must replace it at the
+    first sign-in: accounts made with "Add user" (made staff on the second screen),
+    createsuperuser, or an existing user promoted to staff. Admins that already have sign-in
+    rules (including everyone who existed before this feature) are left alone."""
+    if raw or not instance.is_staff:
+        return
+    StaffSecurity.objects.get_or_create(user=instance, defaults={"must_change_password": True})

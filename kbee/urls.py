@@ -6,6 +6,7 @@ from django.urls import path, include
 from django.conf.urls.static import static
 from django_otp.admin import OTPAdminSite
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView  # optional but recommended
+from .admin_audit import record as record_admin_event
 from .admin_auth import admin_login
 from .status import health_check, index_page
 from analytics.dashboard import analytics_live, analytics_view
@@ -15,6 +16,8 @@ admin.site.__class__ = OTPAdminSite
 
 
 def admin_logout_compat(request):
+    if request.user.is_authenticated and request.user.is_staff:
+        record_admin_event(request, "signed_out", request.user)
     logout(request)
     return redirect("admin:login")
 

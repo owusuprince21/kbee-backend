@@ -795,3 +795,175 @@ class PaymentAdmin(admin.ModelAdmin):
 #         except Exception:
 #             pretty = str(obj.raw)
 #         return mark_safe(f'<pre style="white-space:pre-wrap;word-wrap:break-word;">{pretty}</pre>')
+
+
+
+# ---------------------------------------------------------------- staff accounts
+from django.contrib.admin.utils import unquote  # noqa: E402
+from django.contrib.auth import get_user_model  # noqa: E402
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin  # noqa: E402
+
+from .models import StaffSecurity  # noqa: E402
+
+User = get_user_model()
+
+
+class StaffSecurityInline(admin.StackedInline):
+    model = StaffSecurity
+    can_delete = False
+    max_num = 1
+    fields = ("must_change_password", "password_changed_at")
+    readonly_fields = ("password_changed_at",)
+    verbose_name = "Admin sign-in"
+    verbose_name_plural = "Admin sign-in"
+
+
+if admin.site.is_registered(User):
+    admin.site.unregister(User)
+
+
+class StaffTwoStepFilter(admin.SimpleListFilter):
+    title = "two-step"
+    parameter_name = "two_step"
+
+    def lookups(self, request, model_admin):
+        return (("on", "Set up"), ("off", "Not set up (admins)"))
+
+    def queryset(self, request, queryset):
+        if self.value() == "on":
+            return queryset.filter(totpdevice__confirmed=True).distinct()
+        if self.value() == "off":
+            return queryset.filter(is_staff=True).exclude(totpdevice__confirmed=True)
+        return queryset
+
+
+@admin.register(User)
+class StaffUserAdmin(BaseUserAdmin):
+    """Django's user admin, plus: a password set by another admin is temporary, so that
+    person must choose their own at the next sign-in (then the authenticator step)."""
+
+    inlines = [StaffSecurityInline]
+    list_display = ("username", "full_name", "email", "role", "two_step", "own_password", "last_login", "is_active")
+    list_filter = ("is_staff", "is_superuser", "is_active", StaffTwoStepFilter, "groups")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("staff_security").prefetch_related("totpdevice_set")
+
+    @admin.display(description="Name")
+    def full_name(self, obj):
+        return obj.get_full_name() or "—"
+
+    @admin.display(description="Role", ordering="is_superuser")
+    def role(self, obj):
+        if obj.is_superuser:
+            return mark_safe('<span style="font-weight:700;color:#111">Super admin</span>')
+        if obj.is_staff:
+            return mark_safe('<span style="font-weight:600;color:#3a3d42">Admin</span>')
+        return mark_safe('<span style="color:#9a9ca1">Customer</span>')
+
+    @admin.display(description="Two-step (authenticator)")
+    def two_step(self, obj):
+        if not obj.is_staff:
+            return "—"
+        if any(d.confirmed for d in obj.totpdevice_set.all()):
+            return mark_safe('<span style="color:#067647;font-weight:700">&#10003; Set up</span>')
+        return mark_safe('<span style="color:#b54708;font-weight:700">&#9888; Not set up</span>')
+
+    @admin.display(description="Own password")
+    def own_password(self, obj):
+        if not obj.is_staff:
+            return "—"
+        rules = getattr(obj, "staff_security", None)
+        if rules and rules.must_change_password:
+            return mark_safe('<span style="color:#b54708;font-weight:700">&#9888; Temporary</span>')
+        if rules and rules.password_changed_at:
+            return format_html('<span style="color:#067647;font-weight:700">&#10003; Changed</span> <span style="color:#9a9ca1">{}</span>', rules.password_changed_at.strftime("%d %b %Y"))
+        return mark_safe('<span style="color:#067647;font-weight:700">&#10003; Own</span>')
+
+    def user_change_password(self, request, id, form_url=""):
+        response = super().user_change_password(request, id, form_url)
+        if request.method == "POST" and response.status_code in (301, 302):
+            target = self.get_object(request, unquote(id))
+            if target and target.pk != request.user.pk and target.is_staff:
+                StaffSecurity.objects.update_or_create(user=target, defaults={"must_change_password": True})
+        return response
+
+
+
+# ---------------------------------------------------------------- security logs
+from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry  # noqa: E402
+from django.urls import NoReverseMatch, reverse  # noqa: E402
+
+from .models import AdminSignInEvent  # noqa: E402
+
+
+class _ReadOnlyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser  # only super admins may prune the log
+
+
+@admin.register(AdminSignInEvent)
+class AdminSignInEventAdmin(_ReadOnlyAdmin):
+    list_display = ("created_at", "who", "outcome", "ip_address", "device")
+    list_filter = ("kind", "created_at", "user")
+    search_fields = ("username", "ip_address", "user_agent")
+    date_hierarchy = "created_at"
+    list_per_page = 50
+
+    @admin.display(description="Admin", ordering="username")
+    def who(self, obj):
+        return obj.user.get_username() if obj.user else (obj.username or "—")
+
+    @admin.display(description="What happened", ordering="kind")
+    def outcome(self, obj):
+        bad = obj.kind in (AdminSignInEvent.Kind.PASSWORD_FAILED, AdminSignInEvent.Kind.MFA_FAILED)
+        colour = "#b42318" if bad else ("#067647" if obj.kind == AdminSignInEvent.Kind.MFA_OK else "#3a3d42")
+        return format_html('<span style="color:{};font-weight:600">{}</span>', colour, obj.get_kind_display())
+
+    @admin.display(description="Browser")
+    def device(self, obj):
+        ua = obj.user_agent or ""
+        os_name = next((n for k, n in (("iPhone", "iOS"), ("iPad", "iPadOS"), ("Android", "Android"), ("Windows", "Windows"), ("Mac OS X", "macOS"), ("Linux", "Linux")) if k in ua), "")
+        br = next((n for k, n in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if k in ua), "")
+        return " · ".join(x for x in (br, os_name) if x) or "—"
+
+
+@admin.register(LogEntry)
+class AdminActivityAdmin(_ReadOnlyAdmin):
+    """Everything admins added, changed or deleted in this dashboard (Django records it)."""
+
+    list_display = ("action_time", "user", "action", "item", "details")
+    list_filter = ("action_flag", "user", "content_type", "action_time")
+    search_fields = ("object_repr", "change_message", "user__username")
+    date_hierarchy = "action_time"
+    list_select_related = ("user", "content_type")
+    list_per_page = 50
+
+    def changelist_view(self, request, extra_context=None):
+        return super().changelist_view(request, {"title": "Admin activity log", **(extra_context or {})})
+
+    @admin.display(description="Action", ordering="action_flag")
+    def action(self, obj):
+        label, colour = {ADDITION: ("Added", "#067647"), CHANGE: ("Changed", "#175cd3"), DELETION: ("Deleted", "#b42318")}.get(obj.action_flag, ("?", "#3a3d42"))
+        return format_html('<span style="color:{};font-weight:700">{}</span>', colour, label)
+
+    @admin.display(description="Item")
+    def item(self, obj):
+        kind = obj.content_type.name.capitalize() if obj.content_type else ""
+        if obj.action_flag != DELETION and obj.content_type and obj.object_id:
+            try:
+                url = reverse(f"admin:{obj.content_type.app_label}_{obj.content_type.model}_change", args=[obj.object_id])
+                return format_html('{}: <a href="{}">{}</a>', kind, url, obj.object_repr)
+            except NoReverseMatch:
+                pass
+        return f"{kind}: {obj.object_repr}"
+
+    @admin.display(description="Details")
+    def details(self, obj):
+        return obj.get_change_message() or "—"

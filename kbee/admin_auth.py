@@ -7,14 +7,18 @@ import qrcode
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout
 from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import SetPasswordForm
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django_otp import login as otp_login
 from django_otp.plugins.otp_totp.models import TOTPDevice
+
+from .admin_audit import record
 
 
 MFA_SESSION_USER_KEY = "admin_mfa_user_id"
@@ -82,14 +86,45 @@ def _render_mfa(request: HttpRequest, user, *, setup: bool, error: str = "") -> 
             "manual_setup_key": device.config_url if setup else "",
             "next": request.session.get(MFA_SESSION_NEXT_KEY) or reverse("admin:index"),
             "error": error,
+            "first_sign_in": request.session.get("admin_first_sign_in", False),
         },
     )
 
 
+def _must_change_password(user) -> bool:
+    from store.models import StaffSecurity
+
+    return StaffSecurity.must_change(user)
+
+
+def _render_password_change(request: HttpRequest, user, form: SetPasswordForm | None = None) -> HttpResponse:
+    return render(
+        request,
+        "admin/password_change_first.html",
+        {
+            "title": "Choose your password",
+            "username": user.get_username(),
+            "form": form or SetPasswordForm(user),
+            "next": request.session.get(MFA_SESSION_NEXT_KEY) or reverse("admin:index"),
+            "needs_mfa_setup": not bool(_confirmed_device(user)),
+        },
+    )
+
+
+def _next_step(request: HttpRequest, user) -> HttpResponse:
+    """After the password: change it if required, otherwise the authenticator step."""
+    if _must_change_password(user):
+        return _render_password_change(request, user)
+    return _render_mfa(request, user, setup=not bool(_confirmed_device(user)))
+
+
 def _complete_login(request: HttpRequest, user, device) -> HttpResponse:
+    if _must_change_password(user):  # never let anyone past without the new password
+        return _render_password_change(request, user)
     auth_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     otp_login(request, device)
     request.session.pop(MFA_SESSION_USER_KEY, None)
+    request.session.pop("admin_first_sign_in", None)
     next_url = request.session.pop(MFA_SESSION_NEXT_KEY, None) or reverse("admin:index")
     return redirect(next_url)
 
@@ -106,31 +141,59 @@ def admin_login(request: HttpRequest) -> HttpResponse:
         request.session.pop(MFA_SESSION_NEXT_KEY, None)
 
     pending_user = _pending_user(request)
+
+    # Step: choose your own password (new admins, or after another admin set it)
+    if pending_user and request.method == "POST" and request.POST.get("stage") == "password":
+        if not _must_change_password(pending_user):
+            return _next_step(request, pending_user)
+        form = SetPasswordForm(pending_user, request.POST)
+        if form.is_valid() and pending_user.check_password(form.cleaned_data["new_password1"]):
+            form.add_error("new_password1", "Choose a password different from the temporary one.")
+        if not form.is_valid():
+            return _render_password_change(request, pending_user, form)
+        form.save()
+        from store.models import StaffSecurity
+
+        StaffSecurity.objects.update_or_create(
+            user=pending_user, defaults={"must_change_password": False, "password_changed_at": timezone.now()}
+        )
+        request.session["admin_first_sign_in"] = True
+        record(request, "password_changed", pending_user)
+        return _render_mfa(request, pending_user, setup=not bool(_confirmed_device(pending_user)))
+
+    if pending_user and _must_change_password(pending_user) and request.method in ("GET", "POST") and request.POST.get("stage") == "otp":
+        return _render_password_change(request, pending_user)
+
     if pending_user and request.method == "POST" and request.POST.get("stage") == "otp":
         setup = not bool(_confirmed_device(pending_user))
         device = _setup_device(pending_user) if setup else _confirmed_device(pending_user)
         token = _otp_digits(request)
         if len(token) != 6 or not device or not device.verify_token(token):
+            record(request, "mfa_failed", pending_user)
             return _render_mfa(request, pending_user, setup=setup, error="Enter the valid 6-digit code from your authenticator app.")
         if setup and not device.confirmed:
             device.confirmed = True
             device.save(update_fields=["confirmed"])
+            record(request, "mfa_setup", pending_user)
+        record(request, "mfa_ok", pending_user)
         return _complete_login(request, pending_user, device)
 
     if pending_user and request.method == "GET":
-        return _render_mfa(request, pending_user, setup=not bool(_confirmed_device(pending_user)))
+        return _next_step(request, pending_user)
 
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
         user = authenticate(request, username=username, password=password)
         if user is None or not user.is_active or not user.is_staff:
+            record(request, "password_failed", username=username)
             messages.error(request, "Please enter the correct admin username and password.")
             return render(request, "admin/password_login.html", {"next": _safe_next(request)})
 
         request.session[MFA_SESSION_USER_KEY] = user.pk
         request.session[MFA_SESSION_NEXT_KEY] = _safe_next(request)
-        return _render_mfa(request, user, setup=not bool(_confirmed_device(user)))
+        record(request, "password_ok", user)
+        return _next_step(request, user)
 
     logout(request)
     return render(request, "admin/password_login.html", {"next": _safe_next(request)})

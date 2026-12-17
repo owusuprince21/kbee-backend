@@ -20,7 +20,9 @@
 {% endblock %}
 
 {% block card %}
-<p class="eyebrow">Two-step verification</p>
+{% if first_sign_in and setup %}<p class="eyebrow">Step 2 of 2 · First sign-in</p>
+<div style="display:flex;gap:6px;margin:0 0 18px" aria-hidden="true"><span style="flex:1;height:5px;border-radius:999px;background:var(--yellow)"></span><span style="flex:1;height:5px;border-radius:999px;background:var(--yellow)"></span></div>
+{% else %}<p class="eyebrow">Two-step verification</p>{% endif %}
 <h1>{% if setup %}Secure your account{% else %}Verify it's you{% endif %}</h1>
 <span class="who"><i>{{ username|slice:":1" }}</i>Signed in as {{ username }}</span>
 
