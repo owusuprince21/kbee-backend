@@ -173,13 +173,23 @@ def send_branded_email(
 
 
 # ---------------------------------------------------------------- emails
+def customer_email(order: Order) -> str:
+    """Where order emails go. Guests count too: they gave their email at checkout.
+    Placeholder addresses for guests who never gave one are skipped."""
+    email = (order.customer.email or "").strip()
+    if not email or email.lower().endswith("@guest.local"):
+        return ""
+    return email
+
+
 def send_order_receipt(order: Order, pdf_bytes: bytes | None = None) -> bool:
-    if not order.customer.email:
+    email = customer_email(order)
+    if not email:
         return False
     ctx = order_context(order)
     attachments = [(f"kbee-receipt-{order.code}.pdf", pdf_bytes, "application/pdf")] if pdf_bytes else None
     return send_branded_email(
-        to=[order.customer.email],
+        to=[email],
         subject=f"Order confirmed: {order.code} | {brand().get('name', 'Kbee Computers')}",
         template="order_receipt",
         context={
@@ -197,11 +207,12 @@ def send_order_receipt(order: Order, pdf_bytes: bytes | None = None) -> bool:
 def send_order_status_email(order: Order, status: str | None = None) -> bool:
     status = status or order.status
     content = STATUS_CONTENT.get(status)
-    if not content or not order.customer.email:
+    email = customer_email(order)
+    if not content or not email:
         return False
     ctx = order_context(order)
     return send_branded_email(
-        to=[order.customer.email],
+        to=[email],
         subject=content["subject"].format(code=order.code),
         template="order_status",
         context={

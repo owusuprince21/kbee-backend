@@ -102,3 +102,50 @@ class OrderStatusEmailTests(TestCase):
         for status in (OrderStatus.PACKAGED, OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED):
             self.assertTrue(send_order_status_email(self.order, status))
         self.assertEqual(len(mail.outbox), 4)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    SEND_ORDER_STATUS_EMAILS=True,
+)
+class GuestOrderStatusTests(TestCase):
+    """Guest orders can be moved through statuses in the admin, and the guest gets the email."""
+
+    def setUp(self):
+        self.customer = Customer.objects.create(email="kofi@example.com", full_name="Kofi Guest", is_guest=True,
+                                                firebase_uid="guest:abc", guest_key="abc")
+        self.order = Order.objects.create(customer=self.customer, ship_full_name="Kofi Guest",
+                                          status=OrderStatus.PAID, total=Decimal("100.00"))
+
+    def _admin_save(self, status):
+        from django.contrib.admin.sites import site
+        from django.contrib.auth import get_user_model
+        from django.test import RequestFactory
+
+        model_admin = site._registry[Order]
+        request = RequestFactory().post("/")
+        request.user = get_user_model().objects.create_superuser("boss", "boss@example.com", "pw-123456789")
+        self.assertNotIn("status", model_admin.get_readonly_fields(request, self.order))
+        self.order.status = status
+        model_admin.save_model(request, self.order, form=None, change=True)
+
+    def test_admin_can_update_guest_order_and_guest_is_emailed(self):
+        from django.core import mail
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self._admin_save(OrderStatus.SHIPPED)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, OrderStatus.SHIPPED)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["kofi@example.com"])
+
+    def test_placeholder_guest_address_is_not_emailed(self):
+        from django.core import mail
+
+        self.customer.email = "abc@guest.local"
+        self.customer.save()
+        with self.captureOnCommitCallbacks(execute=True):
+            self._admin_save(OrderStatus.SHIPPED)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, OrderStatus.SHIPPED)
+        self.assertEqual(len(mail.outbox), 0)

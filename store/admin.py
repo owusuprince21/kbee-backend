@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 
-from django import forms
 from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
@@ -406,16 +405,6 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    class ChangelistForm(forms.ModelForm):
-        class Meta:
-            model = Order
-            fields = "__all__"
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            if self.instance and self.instance.pk and self.instance.customer.is_guest and "status" in self.fields:
-                self.fields["status"].disabled = True
-
     list_display = (
         "code",
         "customer",
@@ -465,22 +454,6 @@ class OrderAdmin(admin.ModelAdmin):
     ordering = ("-created_at",)
     date_hierarchy = "created_at"
     list_select_related = ("customer",)
-
-    def get_changelist_form(self, request, **kwargs):
-        return self.ChangelistForm
-
-    def get_readonly_fields(self, request, obj=None):
-        readonly = list(super().get_readonly_fields(request, obj))
-        if obj and obj.customer.is_guest and "status" not in readonly:
-            readonly.append("status")
-        return readonly
-
-    def save_model(self, request, obj, form, change):
-        if change and obj.customer.is_guest:
-            old_status = Order.objects.filter(pk=obj.pk).values_list("status", flat=True).first()
-            if old_status:
-                obj.status = old_status
-        super().save_model(request, obj, form, change)
 
     @admin.display(description="Type")
     def customer_type(self, obj: Order):
