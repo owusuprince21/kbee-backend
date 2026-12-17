@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.db.models import Q
+from django.db.models import Avg, Case, Count, DecimalField, F, Max, Min, Q, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -102,6 +102,33 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     throttle_scope = "catalog"
 
 
+class NullsLastOrderingFilter(OrderingFilter):
+    """Like DRF's OrderingFilter, but rows without a value (e.g. unrated products) always sort last."""
+
+    def filter_queryset(self, request, queryset, view):
+        ordering = self.get_ordering(request, queryset, view)
+        if not ordering:
+            return queryset
+        exprs = []
+        for field in ordering:
+            expr = F(field.lstrip("-"))
+            exprs.append(expr.desc(nulls_last=True) if field.startswith("-") else expr.asc(nulls_last=True))
+        return queryset.order_by(*exprs)
+
+
+def annotate_products(qs):
+    """Adds rating aggregates and the price a customer actually pays."""
+    return qs.annotate(
+        avg_rating=Avg("reviews__rating"),
+        review_count=Count("reviews", distinct=True),
+        effective_price=Case(
+            When(discount_price__isnull=False, discount_price__lt=F("price"), then=F("discount_price")),
+            default=F("price"),
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        ),
+    )
+
+
 class ProductFilter(django_filters.FilterSet):
     category = django_filters.NumberFilter(field_name="category", lookup_expr="exact")
     category__slug = django_filters.CharFilter(field_name="category__slug", lookup_expr="exact")
@@ -111,10 +138,19 @@ class ProductFilter(django_filters.FilterSet):
     is_new_arrival = django_filters.BooleanFilter(field_name="is_new_arrival")
     is_best_seller = django_filters.BooleanFilter(field_name="is_best_seller")
     is_in_stock = django_filters.BooleanFilter(field_name="is_in_stock")
+    price_min = django_filters.NumberFilter(field_name="effective_price", lookup_expr="gte")
+    price_max = django_filters.NumberFilter(field_name="effective_price", lookup_expr="lte")
+    min_rating = django_filters.NumberFilter(field_name="avg_rating", lookup_expr="gte")
+    on_sale = django_filters.BooleanFilter(method="filter_on_sale")
 
     class Meta:
         model = Product
         fields = []
+
+    def filter_on_sale(self, queryset, name, value):
+        if value:
+            return queryset.filter(discount_price__isnull=False, discount_price__lt=F("price"))
+        return queryset
 
     def filter_brand(self, queryset, name, value):
         if not value or str(value).strip().lower() in {"undefined", "null"}:
@@ -125,7 +161,7 @@ class ProductFilter(django_filters.FilterSet):
 # --- Product ----------------------------------------------------------------
 
 class ProductViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = (
+    queryset = annotate_products(
         Product.objects
         .select_related("category")
         .prefetch_related("gallery")
@@ -135,10 +171,13 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [AllowAny]
     lookup_field = "slug"
 
-    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, SearchFilter, NullsLastOrderingFilter]
     filterset_class = ProductFilter
-    search_fields = ["name"]
-    ordering_fields = ["created_at", "updated_at", "price", "discount_price", "name"]
+    search_fields = ["name", "brand", "category__name"]
+    ordering_fields = [
+        "created_at", "updated_at", "price", "discount_price", "name",
+        "effective_price", "avg_rating", "review_count",
+    ]
     throttle_scope = "catalog"
 
     @action(detail=False, methods=["get"])
@@ -162,10 +201,41 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         ser = self.get_serializer(page or qs, many=True)
         return self.get_paginated_response(ser.data) if page is not None else Response(ser.data)
 
+    @action(detail=False, methods=["get"])
+    def facets(self, request):
+        """Filter options that really exist: brands, categories, price range, conditions."""
+        from .models import Category, LaptopBrand
+
+        base = annotate_products(Product.objects.all())
+        slug = (request.query_params.get("category__slug") or "").strip()
+        scoped = base.filter(category__slug=slug) if slug else base
+
+        brand_labels = dict(LaptopBrand.choices)
+        brands = [
+            {"value": row["brand"], "label": brand_labels.get(row["brand"], row["brand"]), "count": row["n"]}
+            for row in scoped.exclude(brand="").values("brand").annotate(n=Count("id", distinct=True)).order_by("brand")
+        ]
+        categories = [
+            {"id": c.id, "slug": c.slug, "name": str(c), "count": c.n}
+            for c in Category.objects.annotate(n=Count("products")).order_by("name")
+        ]
+        price = scoped.aggregate(min=Min("effective_price"), max=Max("effective_price"))
+        conditions = [
+            {"value": row["condition"], "count": row["n"]}
+            for row in scoped.values("condition").annotate(n=Count("id", distinct=True)).order_by("condition")
+        ]
+        return Response({
+            "brands": brands,
+            "categories": categories,
+            "conditions": conditions,
+            "price": {"min": float(price["min"] or 0), "max": float(price["max"] or 0)},
+            "total": scoped.count(),
+        })
+
     @action(detail=True, methods=["get"])
     def related(self, request, slug=None):
         product: Product = self.get_object()
-        qs = (
+        qs = annotate_products(
             Product.objects
             .select_related("category")
             .prefetch_related("gallery")

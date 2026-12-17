@@ -78,10 +78,14 @@ def _safe_url(val) -> Optional[str]:
 
 class CategorySerializer(serializers.ModelSerializer):
     image_url = MediaURLField(source="image", read_only=True)
+    label = serializers.SerializerMethodField()  # display name ("Laptop Chargers"); `name` is the internal code
 
     class Meta:
         model = Category
-        fields = ("id", "name", "slug", "image_url", "description")
+        fields = ("id", "name", "label", "slug", "image_url", "description")
+
+    def get_label(self, obj: Category) -> str:
+        return str(obj)
 
 
 # --- Product & Gallery ------------------------------------------------------
@@ -113,6 +117,8 @@ class ProductSerializer(serializers.ModelSerializer):
     discount_percent = serializers.SerializerMethodField()
     brand_display = serializers.SerializerMethodField()
     images = serializers.SerializerMethodField()
+    average_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -125,6 +131,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "discount_price",
             "final_price",
             "discount_percent",
+            "average_rating",
+            "review_count",
             "category",
             "category_id",
             "stock_quantity",
@@ -146,6 +154,17 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_final_price(self, obj: Product) -> str:
         return str(obj.discount_price or obj.price)
+
+    def get_average_rating(self, obj: Product) -> float | None:
+        avg = getattr(obj, "avg_rating", None)
+        if avg is None and not hasattr(obj, "avg_rating"):
+            from django.db.models import Avg
+            avg = obj.reviews.aggregate(a=Avg("rating"))["a"]
+        return round(float(avg), 1) if avg is not None else None
+
+    def get_review_count(self, obj: Product) -> int:
+        n = getattr(obj, "review_count", None)
+        return int(n) if n is not None else obj.reviews.count()
 
     def get_discount_percent(self, obj: Product) -> int:
         if obj.discount_price and obj.price:
@@ -214,7 +233,7 @@ class HeroItemSerializer(serializers.ModelSerializer):
         fields = (
             "id", "kind", "position", "active",
             "title", "subtitle", "image_url", "cta_label", "cta_href", "price", "discount_price",
-            "headline", "subheadline", "cta_text", "cta_url",
+            "badge", "headline", "subheadline", "cta_text", "cta_url",
             "product", "product_id",
         )
 

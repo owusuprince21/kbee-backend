@@ -96,7 +96,7 @@ class HeroItemAdmin(admin.ModelAdmin):
                            "Leave empty to create a promo banner with your own image and text.",
         }),
         ("Banner content", {
-            "fields": ("headline", "subheadline", "image", "image_preview", "cta_text", "cta_url"),
+            "fields": ("badge", "headline", "subheadline", "image", "image_preview", "cta_text", "cta_url"),
             "description": "Required for promo banners (headline + image). For product slides, anything you fill in "
                            "here overrides the product's details.",
         }),

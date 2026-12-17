@@ -153,6 +153,10 @@ class HeroItem(models.Model):
         Product, on_delete=models.CASCADE, related_name="hero_items", null=True, blank=True,
         help_text="Optional. Pick a product to feature it, or leave empty for a promo banner.",
     )
+    badge = models.CharField(
+        max_length=60, blank=True,
+        help_text='Small tag above the headline, e.g. "Get 10% off" or "New arrival". Optional.',
+    )
     headline = models.CharField(max_length=200, blank=True, help_text="Required for promo banners. Defaults to the product name.")
     subheadline = models.CharField(max_length=300, blank=True, help_text="Short supporting text. Defaults to the product description.")
     image = models.ImageField(
