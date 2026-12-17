@@ -68,6 +68,15 @@ class CollectTests(TestCase):
         self.assertEqual(self.client.get(self.url).status_code, 405)
         self.assertFalse(VisitSession.objects.exists())
 
+    def test_ip_address_from_relay_header_or_connection(self):
+        self.send({"t": "pv", "vid": "visitor-0001", "sid": "sess-000001", "path": "/"}, HTTP_X_CLIENT_IP="41.66.200.17")
+        self.send({"t": "pv", "vid": "visitor-0002", "sid": "sess-000002", "path": "/"}, HTTP_X_CLIENT_IP="2c0f:2a80::1")
+        self.send({"t": "pv", "vid": "visitor-0003", "sid": "sess-000003", "path": "/"}, HTTP_X_CLIENT_IP="not-an-ip")
+        ips = dict(VisitSession.objects.values_list("session_id", "ip_address"))
+        self.assertEqual(ips["sess-000001"], "41.66.200.17")
+        self.assertEqual(ips["sess-000002"], "2c0f:2a80::1")
+        self.assertEqual(ips["sess-000003"], "127.0.0.1")  # invalid header: connecting address
+
     @override_settings(ANALYTICS_INGEST_KEY="s3cret")
     def test_ingest_key_required_when_configured(self):
         self.assertEqual(self.pv().status_code, 403)
@@ -81,13 +90,15 @@ class DashboardTests(TestCase):
         for i, (dev, br, osn, cc) in enumerate([("mobile", "Chrome", "Android", "GH"), ("desktop", "Edge", "Windows", "GH"), ("mobile", "Safari", "iOS", "NG")]):
             s = VisitSession.objects.create(session_id=f"s{i}", visitor_id=f"v{i}", is_new_visitor=True, started_at=now - timedelta(minutes=10),
                                             last_seen=now - timedelta(minutes=1 if i < 2 else 30), landing_path="/", current_path="/shop",
-                                            device=dev, browser=br, os=osn, country=cc, pageviews=2)
+                                            device=dev, browser=br, os=osn, country=cc, pageviews=2, ip_address=f"10.0.0.{i + 5}")
             PageView.objects.create(session=s, path="/", created_at=now - timedelta(minutes=10))
             PageView.objects.create(session=s, path="/shop", created_at=now - timedelta(minutes=5))
 
     def test_numbers(self):
         a = build(1)
         self.assertEqual(a["live"]["active"], 2)  # third visitor left 30 min ago
+        self.assertEqual({x["ip_address"] for x in a["live"]["sessions"]}, {"10.0.0.5", "10.0.0.6"})
+        self.assertEqual(len(a["recent"]), 3)
         self.assertEqual(a["today"], {"visitors": 3, "visits": 3, "pageviews": 6, "new": 3})
         self.assertEqual([d["key"] for d in a["devices"]], ["mobile", "desktop"])
         self.assertEqual(a["countries"][0]["key"], "GH")
@@ -111,6 +122,8 @@ class DashboardTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn(b"Active right now", res.content)
         self.assertIn(b"Operating systems", res.content)
+        self.assertIn(b"Recent visits", res.content)
+        self.assertIn(b"10.0.0.7", res.content)
 
     def test_page_forbidden_without_permission(self):
         from django.core.exceptions import PermissionDenied

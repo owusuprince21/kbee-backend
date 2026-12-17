@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import re
 from datetime import timedelta
@@ -41,6 +42,18 @@ def _referrer_host(ref: str, own_hosts: set[str]) -> str:
     if not host or host in own_hosts:
         return ""
     return host[:200]
+
+
+def _client_ip(request) -> str | None:
+    """The visitor's IP. The storefront relay passes it in X-Client-IP (from Cloudflare's
+    CF-Connecting-IP); otherwise fall back to the connecting address."""
+    for raw in (request.headers.get("X-Client-IP", ""), request.META.get("REMOTE_ADDR", "")):
+        raw = (raw or "").split(",")[0].strip()
+        try:
+            return str(ipaddress.ip_address(raw))
+        except ValueError:
+            continue
+    return None
 
 
 @csrf_exempt
@@ -95,6 +108,7 @@ def collect(request):
             utm_source=str(data.get("utm") or "")[:100],
             country=country if COUNTRY_RE.match(country) and country not in ("XX", "T1") else "",
             signed_in=signed_in,
+            ip_address=_client_ip(request),
             **parsed,
         )
 
@@ -117,7 +131,7 @@ def live_snapshot() -> dict:
     rows = list(
         VisitSession.objects.filter(last_seen__gte=since)
         .order_by("-last_seen")
-        .values("current_path", "device", "browser", "os", "country", "referrer_host", "started_at", "last_seen", "pageviews")[:50]
+        .values("current_path", "device", "browser", "os", "country", "referrer_host", "ip_address", "started_at", "last_seen", "pageviews")[:50]
     )
     pages: dict[str, int] = {}
     for r in rows:
@@ -127,7 +141,7 @@ def live_snapshot() -> dict:
         "pages": sorted(({"path": p, "count": c} for p, c in pages.items()), key=lambda x: -x["count"])[:10],
         "sessions": [
             {
-                **{k: r[k] for k in ("current_path", "device", "browser", "os", "country", "referrer_host", "pageviews")},
+                **{k: r[k] for k in ("current_path", "device", "browser", "os", "country", "referrer_host", "ip_address", "pageviews")},
                 "duration": int((r["last_seen"] - r["started_at"]).total_seconds()),
             }
             for r in rows

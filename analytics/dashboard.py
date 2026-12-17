@@ -150,6 +150,12 @@ def build(days: int) -> dict:
         "os": _breakdown(sessions, "os", visits),
         "countries": _breakdown(sessions, "country", visits, 12),
         "signed_in": sessions.filter(signed_in=True).count(),
+        "recent": [
+            {**r, "duration": _fmt_duration((r["last_seen"] - r["started_at"]).total_seconds())}
+            for r in sessions.order_by("-started_at").values(
+                "started_at", "last_seen", "ip_address", "landing_path", "pageviews", "device", "browser", "os", "country", "referrer_host", "signed_in"
+            )[:30]
+        ],
         "visits": visits,
         "returning": max(visitors - new_visitors, 0),
         "new_visitors": new_visitors,

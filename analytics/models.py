@@ -4,7 +4,8 @@ First-party, cookie-free site analytics.
 The storefront sends a page view on every navigation and a heartbeat every ~30 s while the
 tab is visible. A visitor id lives in the browser's localStorage (random, no personal data);
 a session id lives in sessionStorage and rolls over after 30 minutes of inactivity.
-No IP addresses are stored: the country comes from Cloudflare's CF-IPCountry header.
+The visitor's IP address is kept per visit (shown to staff on the analytics page); the
+country comes from Cloudflare's CF-IPCountry header.
 """
 from django.db import models
 
@@ -26,6 +27,7 @@ class VisitSession(models.Model):
     browser = models.CharField(max_length=40, blank=True)
     os = models.CharField(max_length=40, blank=True)
     country = models.CharField(max_length=2, blank=True, db_index=True)  # ISO 3166-1 alpha-2
+    ip_address = models.GenericIPAddressField(null=True, blank=True, db_index=True)
 
     pageviews = models.PositiveIntegerField(default=0)
     signed_in = models.BooleanField(default=False)

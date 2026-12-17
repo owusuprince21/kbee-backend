@@ -177,10 +177,40 @@
       <header class="kd-card-head"><div><h2>Active visitors</h2><p class="kd-muted">Seen in the last 5 minutes</p></div></header>
       <div class="table-responsive">
         <table class="kd-table">
-          <thead><tr><th>Page</th><th>Device</th><th class="hide-sm">Browser / OS</th><th>Country</th><th class="r hide-sm">Pages</th><th class="r">Time on site</th></tr></thead>
+          <thead><tr><th>Page</th><th>IP address</th><th>Device</th><th class="hide-sm">Browser / OS</th><th>Country</th><th class="r hide-sm">Pages</th><th class="r">Time on site</th></tr></thead>
           <tbody id="ka-live-rows"></tbody>
         </table>
       </div>
+    </section>
+
+    {# ---------- Recent visits ---------- #}
+    <section class="kd-card kd-span-12">
+      <header class="kd-card-head">
+        <div><h2>Recent visits</h2><p class="kd-muted">Latest 30 visits · {{ a.period_label }}</p></div>
+        <a class="kd-link" href="{% url 'admin:analytics_visitsession_changelist' %}">Full visit log <i class="fas fa-arrow-right"></i></a>
+      </header>
+      {% if a.recent %}
+      <div class="table-responsive">
+        <table class="kd-table">
+          <thead><tr><th>When</th><th>IP address</th><th>Country</th><th>Entry page</th><th>Device</th><th class="hide-sm">Browser / OS</th><th class="hide-sm">Source</th><th class="r">Pages</th><th class="r">Duration</th></tr></thead>
+          <tbody>
+          {% for v in a.recent %}
+            <tr>
+              <td class="kd-muted" title="{{ v.started_at|date:'j M Y, H:i' }}">{{ v.started_at|timesince }} ago</td>
+              <td><span class="ka-ip">{{ v.ip_address|default:"—" }}</span>{% if v.signed_in %} <span class="kd-badge" style="--c:#067647">signed in</span>{% endif %}</td>
+              <td><span class="ka-country" data-code="{{ v.country }}">{{ v.country|default:"Unknown" }}</span></td>
+              <td><span class="kd-trunc ka-path">{{ v.landing_path }}</span></td>
+              <td>{{ v.device|capfirst }}</td>
+              <td class="hide-sm">{{ v.browser }} · {{ v.os }}</td>
+              <td class="hide-sm kd-muted">{{ v.referrer_host|default:"Direct" }}</td>
+              <td class="r">{{ v.pageviews }}</td>
+              <td class="r kd-muted">{{ v.duration }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<div class="kd-empty sm"><p>No visits in this period yet.</p></div>{% endif %}
     </section>
   </div>
 </div>
@@ -215,12 +245,13 @@
     rows.innerHTML = data.sessions.length
       ? data.sessions.map(function (s) {
           return '<tr><td><span class="kd-trunc ka-path">' + esc(s.current_path) + '</span>' + (s.referrer_host ? '<div class="kd-muted ka-small">from ' + esc(s.referrer_host) + '</div>' : '') + '</td>' +
+            '<td><span class="ka-ip">' + esc(s.ip_address || '—') + '</span></td>' +
             '<td><i class="fas ' + (icons[s.device] || 'fa-circle-question') + ' ka-ico"></i>' + esc(s.device) + '</td>' +
             '<td class="hide-sm">' + esc(s.browser) + ' · ' + esc(s.os) + '</td>' +
             '<td>' + esc(country(s.country)) + '</td>' +
             '<td class="r hide-sm">' + s.pageviews + '</td><td class="r">' + dur(s.duration) + '</td></tr>';
         }).join('')
-      : '<tr><td colspan="6" class="kd-muted">Nobody on the site right now.</td></tr>';
+      : '<tr><td colspan="7" class="kd-muted">Nobody on the site right now.</td></tr>';
   }
   render(JSON.parse(document.getElementById('ka-live-data').textContent));
 
